@@ -160,6 +160,7 @@ class MediaConverterTests(unittest.TestCase):
         html = html_res.get_data(as_text=True)
         self.assertIn("Media Converter", html)
         self.assertIn("force-update-dialog", html)
+        self.assertIn("env(safe-area-inset-top", html)
         self.assertIn("Supported apps", html)
         self.assertIn("brand-youtube", html)
         self.assertIn("brand-facebook", html)

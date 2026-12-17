@@ -1,8 +1,8 @@
 {
-  "latest_version": "3.0.0",
-  "min_version": "3.0.0",
+  "latest_version": "3.1.0",
+  "min_version": "3.1.0",
   "force_update": true,
-  "release_notes": "Media Converter v3.0.0: YouTube, Facebook & TikTok MP4/MP3 downloads, new purple app icon, mobile PWA + standalone Android app, and force-update support.",
+  "release_notes": "Media Converter v3.1.0: Fixed phone safe-area padding on Android (status bar / camera cutout / navigation bar) and mobile PWA.",
   "download_urls": {
     "windows": "https://github.com/Ender909v1/Media-Converter/releases/latest",
     "android": "https://github.com/Ender909v1/Media-Converter/releases/latest",

@@ -22,7 +22,7 @@ from flask import Flask, abort, jsonify, make_response, render_template, request
 from updater import check_for_update
 
 APP_NAME = "Media Converter"
-APP_VERSION = "3.0.0"  # bump together with version.json and GitHub release tags
+APP_VERSION = "3.1.0"  # bump together with version.json and GitHub release tags
 FROZEN = getattr(sys, "frozen", False)  # running as a PyInstaller .exe
 BASE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 # The .exe cannot write next to itself reliably, so it keeps work files in %TEMP%.

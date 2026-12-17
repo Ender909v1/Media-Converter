@@ -4,6 +4,5 @@
         <item name="colorPrimary">@color/purple_primary</item>
         <item name="colorPrimaryContainer">@color/purple_container</item>
         <item name="colorSecondary">@color/purple_light</item>
-        <item name="android:statusBarColor">@color/purple_dark</item>
     </style>
 </resources>
