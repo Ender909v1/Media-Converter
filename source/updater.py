@@ -4,14 +4,17 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import threading
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/Ender909v1/Media-Converter/main/version.json"
 FALLBACK_RELEASE_URL = "https://api.github.com/repos/Ender909v1/Media-Converter/releases/latest"
 DEFAULT_DOWNLOAD_PAGE = "https://github.com/Ender909v1/Media-Converter/releases/latest"
+ALLOWED_DOWNLOAD_PREFIX = "https://github.com/Ender909v1/Media-Converter/"
 CACHE_TTL_SECONDS = 600  # 10 minutes
 
 _cache_lock = threading.Lock()
@@ -39,6 +42,47 @@ def compare_versions(a: str, b: str) -> int:
     return 0
 
 
+def sanitize_download_url(url: str | None) -> str:
+    """Allow update downloads only from this repository on GitHub."""
+    cleaned = str(url or "").strip()
+    if cleaned.startswith(ALLOWED_DOWNLOAD_PREFIX):
+        return cleaned
+    return DEFAULT_DOWNLOAD_PAGE
+
+
+def is_valid_pe_exe(path: Path) -> bool:
+    """Verify the downloaded file exists and begins with the Windows PE 'MZ' header."""
+    try:
+        if not path.is_file() or path.stat().st_size < 2:
+            return False
+        with path.open("rb") as f:
+            return f.read(2) == b"MZ"
+    except OSError:
+        return False
+
+
+def build_windows_updater_script(target_exe: Path, new_exe: Path) -> str:
+    """Build a self-deleting batch script that replaces target_exe once unlocked and restarts it."""
+    target = str(target_exe)
+    new_path = str(new_exe)
+    return "\r\n".join([
+        "@echo off",
+        "setlocal",
+        f'set "TARGET={target}"',
+        f'set "NEW={new_path}"',
+        "for /L %%i in (1,1,40) do (",
+        '  move /Y "%NEW%" "%TARGET%" >nul 2>&1 && goto launched',
+        "  timeout /t 1 /nobreak >nul",
+        ")",
+        "goto done",
+        ":launched",
+        'start "" "%TARGET%"',
+        ":done",
+        'del "%~f0" >nul 2>&1',
+        "",
+    ])
+
+
 def evaluate_manifest(current_version: str, manifest: dict, platform: str = "windows") -> dict:
     """Evaluate a parsed version.json manifest against current_version."""
     latest = str(manifest.get("latest_version") or current_version).strip()
@@ -47,11 +91,12 @@ def evaluate_manifest(current_version: str, manifest: dict, platform: str = "win
     force_update = update_available or (compare_versions(current_version, min_ver) < 0)
 
     urls = manifest.get("download_urls") or {}
-    download_url = (
+    raw_url = (
         (urls.get(platform) if isinstance(urls, dict) else None)
         or manifest.get("download_url")
         or DEFAULT_DOWNLOAD_PAGE
     )
+    download_url = sanitize_download_url(raw_url)
 
     return {
         "current_version": current_version,
@@ -85,7 +130,8 @@ def check_for_update(
     Fails open on network/404 errors so the app remains usable offline or before
     the repository is renamed/pushed.
     """
-    env_url = os.environ.get("MEDIA_CONVERTER_UPDATE_URL", "").strip()
+    frozen = getattr(sys, "frozen", False)
+    env_url = "" if frozen else os.environ.get("MEDIA_CONVERTER_UPDATE_URL", "").strip()
     target_url = (url_override or env_url or DEFAULT_UPDATE_URL).strip()
     use_cache = not force_refresh and not url_override and not env_url
     cache_key = f"{current_version}:{platform}:{target_url}"

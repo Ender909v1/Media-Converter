@@ -460,6 +460,11 @@
   <p id="force-update-msg">A mandatory update to {{ app_name }} is required before you can continue downloading.</p>
   <p class="hint" id="force-update-versions"></p>
   <div class="release-notes" id="force-update-notes" hidden></div>
+  <div id="force-update-progress" hidden style="margin-top:12px">
+    <div class="bar"><div id="force-update-bar"></div></div>
+    <p class="hint" id="force-update-status" style="margin-top:4px"></p>
+  </div>
+  <p class="hint" id="force-open-wrap" hidden><a href="#" id="force-open-browser">Open release page in browser</a></p>
   <div class="row" style="margin-top:16px">
     <button class="btn" id="force-recheck-btn" type="button">Check Again</button>
     <button class="go fit" id="force-download-btn" type="button">Download Update</button>
@@ -582,6 +587,74 @@ document.addEventListener("click", async e => {
 const forceDialog = $("force-update-dialog");
 forceDialog.addEventListener("cancel", e => e.preventDefault());
 let latestDownloadUrl = "https://github.com/Ender909v1/Media-Converter/releases/latest";
+let canSelfUpdate = false;
+
+function formatMB(bytes) {
+  return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+}
+
+async function startInAppPcUpdate() {
+  const btn = $("force-download-btn");
+  const recheckBtn = $("force-recheck-btn");
+  const progBox = $("force-update-progress");
+  const bar = $("force-update-bar");
+  const statusEl = $("force-update-status");
+  const fallbackWrap = $("force-open-wrap");
+
+  if (!canSelfUpdate) {
+    openExternal(latestDownloadUrl);
+    return;
+  }
+
+  btn.disabled = true;
+  recheckBtn.disabled = true;
+  btn.textContent = "Downloading…";
+  progBox.hidden = false;
+  fallbackWrap.hidden = true;
+  bar.style.width = "0%";
+  statusEl.className = "hint";
+  statusEl.textContent = "Connecting to GitHub…";
+
+  try {
+    const startRes = await fetch("/api/update/download", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({url: latestDownloadUrl}),
+    });
+    const startData = await startRes.json();
+    if (!startRes.ok) throw new Error(startData.error || "Could not start download");
+
+    while (true) {
+      await new Promise(r => setTimeout(r, 300));
+      const pRes = await fetch("/api/update/progress");
+      const p = await pRes.json();
+      if (p.status === "error") throw new Error(p.error || "Download failed");
+      if (p.total > 0) {
+        bar.style.width = p.percent + "%";
+        statusEl.textContent = `Downloading update… ${Math.round(p.percent)}% (${formatMB(p.downloaded)} / ${formatMB(p.total)})`;
+      } else if (p.downloaded > 0) {
+        statusEl.textContent = `Downloading update… ${formatMB(p.downloaded)}`;
+      }
+      if (p.status === "ready") {
+        bar.style.width = "100%";
+        statusEl.className = "hint good";
+        statusEl.textContent = "Installing update and restarting…";
+        btn.textContent = "Restarting…";
+        const instRes = await fetch("/api/update/install", {method: "POST"});
+        const instData = await instRes.json();
+        if (!instRes.ok) throw new Error(instData.error || "Could not launch updater");
+        return;
+      }
+    }
+  } catch (err) {
+    statusEl.className = "hint err";
+    statusEl.textContent = err.message || "Update failed.";
+    fallbackWrap.hidden = false;
+    btn.disabled = false;
+    recheckBtn.disabled = false;
+    btn.textContent = "Retry Update";
+  }
+}
 
 async function checkForUpdates(refresh = false, manual = false) {
   const btn = $("check-update-btn");
@@ -590,6 +663,7 @@ async function checkForUpdates(refresh = false, manual = false) {
     const res = await fetch("/api/update" + (refresh ? "?refresh=1" : ""));
     const info = await res.json();
     latestDownloadUrl = info.download_url || latestDownloadUrl;
+    canSelfUpdate = !!info.can_self_update;
     if (info.force_update) {
       $("force-update-versions").textContent =
         `Installed: v${info.current_version} · New version: v${info.latest_version}`;
@@ -624,9 +698,13 @@ async function checkForUpdates(refresh = false, manual = false) {
 }
 
 $("check-update-btn").addEventListener("click", () => checkForUpdates(true, true));
-$("banner-download").addEventListener("click", () => openExternal(latestDownloadUrl));
+$("banner-download").addEventListener("click", startInAppPcUpdate);
 $("banner-close").addEventListener("click", () => { $("update-banner").hidden = true; });
-$("force-download-btn").addEventListener("click", () => openExternal(latestDownloadUrl));
+$("force-download-btn").addEventListener("click", startInAppPcUpdate);
+$("force-open-browser").addEventListener("click", e => {
+  e.preventDefault();
+  openExternal("https://github.com/Ender909v1/Media-Converter/releases/latest");
+});
 $("force-recheck-btn").addEventListener("click", () => checkForUpdates(true, false));
 
 checkForUpdates(false, false);

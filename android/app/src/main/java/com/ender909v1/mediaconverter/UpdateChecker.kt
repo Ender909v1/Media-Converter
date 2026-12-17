@@ -3,6 +3,8 @@ package com.ender909v1.mediaconverter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -22,6 +24,13 @@ object UpdateChecker {
         "https://raw.githubusercontent.com/Ender909v1/Media-Converter/main/version.json"
     const val DEFAULT_DOWNLOAD_URL =
         "https://github.com/Ender909v1/Media-Converter/releases/latest"
+    const val ALLOWED_DOWNLOAD_PREFIX =
+        "https://github.com/Ender909v1/Media-Converter/"
+
+    fun sanitizeDownloadUrl(url: String?): String {
+        val cleaned = url?.trim().orEmpty()
+        return if (cleaned.startsWith(ALLOWED_DOWNLOAD_PREFIX)) cleaned else DEFAULT_DOWNLOAD_URL
+    }
 
     fun parseVersion(version: String): List<Int> {
         val cleaned = version.trim().removePrefix("v").removePrefix("V")
@@ -50,9 +59,10 @@ object UpdateChecker {
         val forceUpdate = updateAvailable || (compareVersions(currentVersion, minVer) < 0)
 
         val urls = obj.optJSONObject("download_urls")
-        val androidUrl = urls?.optString("android", "")?.ifBlank { null }
+        val rawAndroidUrl = urls?.optString("android", "")?.ifBlank { null }
             ?: obj.optString("download_url", "").ifBlank { null }
             ?: DEFAULT_DOWNLOAD_URL
+        val androidUrl = sanitizeDownloadUrl(rawAndroidUrl)
 
         return UpdateStatus(
             currentVersion = currentVersion,
@@ -94,6 +104,92 @@ object UpdateChecker {
                 downloadUrl = DEFAULT_DOWNLOAD_URL,
                 error = e.message,
             )
+        }
+    }
+
+    suspend fun downloadApk(
+        url: String,
+        destFile: File,
+        onProgress: (percent: Int, downloadedBytes: Long, totalBytes: Long) -> Unit,
+    ): File = withContext(Dispatchers.IO) {
+        val safeUrl = sanitizeDownloadUrl(url)
+        if (!safeUrl.endsWith(".apk", ignoreCase = true)) {
+            throw IllegalArgumentException("Update URL is not a direct APK link.")
+        }
+
+        val tmpFile = File(destFile.parentFile, "${destFile.name}.tmp")
+        var currentUrl = safeUrl
+        var redirects = 0
+        var conn: HttpURLConnection? = null
+
+        try {
+            while (true) {
+                val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    connectTimeout = 10000
+                    readTimeout = 20000
+                    setRequestProperty("User-Agent", "Media-Converter-Android")
+                }
+                val code = c.responseCode
+                if (code in 300..399) {
+                    val loc = c.getHeaderField("Location")
+                    c.disconnect()
+                    if (loc.isNullOrBlank() || redirects >= 6) {
+                        throw IllegalStateException("Too many redirects while downloading APK.")
+                    }
+                    val nextUrl = URL(URL(currentUrl), loc).toString()
+                    if (!nextUrl.startsWith("https://")) {
+                        throw IllegalStateException("Blocked non-HTTPS redirect.")
+                    }
+                    currentUrl = nextUrl
+                    redirects++
+                    continue
+                }
+                conn = c
+                if (code !in 200..299) {
+                    throw IllegalStateException("Download failed (HTTP $code)")
+                }
+                val contentType = c.contentType.orEmpty().lowercase()
+                if (contentType.contains("text/html")) {
+                    throw IllegalStateException("Release asset is not ready yet.")
+                }
+
+                val total = c.contentLengthLong
+                var downloaded = 0L
+                val buf = ByteArray(16 * 1024)
+                c.inputStream.use { input ->
+                    FileOutputStream(tmpFile).use { output ->
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            output.write(buf, 0, read)
+                            downloaded += read
+                            val pct = if (total > 0) ((downloaded * 100) / total).toInt().coerceIn(0, 100) else -1
+                            onProgress(pct, downloaded, total)
+                        }
+                    }
+                }
+                break
+            }
+
+            // Verify ZIP/APK 'PK' magic header before installing
+            val header = ByteArray(2)
+            val validApk = tmpFile.length() >= 2 && tmpFile.inputStream().use { it.read(header) == 2 && header[0] == 0x50.toByte() && header[1] == 0x4B.toByte() }
+            if (!validApk) {
+                tmpFile.delete()
+                throw IllegalStateException("Downloaded file is not a valid APK package.")
+            }
+            if (destFile.exists()) destFile.delete()
+            if (!tmpFile.renameTo(destFile)) {
+                tmpFile.copyTo(destFile, overwrite = true)
+                tmpFile.delete()
+            }
+            destFile
+        } catch (e: Exception) {
+            tmpFile.delete()
+            throw e
+        } finally {
+            conn?.disconnect()
         }
     }
 

@@ -120,12 +120,13 @@ class MediaConverterTests(unittest.TestCase):
         self.assertFalse(up_to_date["force_update"])
 
     def test_force_update_endpoint_and_api_start_426_block(self):
+        trusted_url = "https://github.com/Ender909v1/Media-Converter/releases/download/v9.1.0/Media.Converter.exe"
         manifest = {
             "latest_version": "9.1.0",
             "min_version": "9.0.0",
             "force_update": False,
             "release_notes": "Security and extractor update",
-            "download_urls": {"windows": "https://example.com/Media.Converter.exe"},
+            "download_urls": {"windows": trusted_url},
         }
         with _ManifestServer(manifest) as srv:
             os.environ["MEDIA_CONVERTER_UPDATE_URL"] = srv.url
@@ -134,7 +135,7 @@ class MediaConverterTests(unittest.TestCase):
             data = upd.get_json()
             self.assertTrue(data["force_update"])
             self.assertTrue(data["update_available"])
-            self.assertEqual(data["download_url"], "https://example.com/Media.Converter.exe")
+            self.assertEqual(data["download_url"], trusted_url)
 
             blocked = self.client.post("/api/start", json={
                 "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
@@ -143,6 +144,13 @@ class MediaConverterTests(unittest.TestCase):
             })
             self.assertEqual(blocked.status_code, 426)
             self.assertTrue(blocked.get_json()["force_update"])
+
+        # Untrusted external URL must be sanitized to DEFAULT_DOWNLOAD_PAGE
+        untrusted = updater.evaluate_manifest("3.0.0", {
+            "latest_version": "9.1.0",
+            "download_urls": {"windows": "https://evil.example.com/payload.exe"},
+        })
+        self.assertEqual(untrusted["download_url"], updater.DEFAULT_DOWNLOAD_PAGE)
 
     def test_update_fails_open_when_manifest_unavailable(self):
         with _ManifestServer(status=404) as srv:
@@ -239,6 +247,39 @@ class MediaConverterTests(unittest.TestCase):
         remote_settings = self.client.get("/api/settings", environ_base=remote_env).get_json()
         self.assertTrue(remote_settings.get("local_only"))
         self.assertEqual(remote_settings.get("cookie_file"), "")
+
+    def test_update_download_and_install_guards(self):
+        remote_env = {"REMOTE_ADDR": "192.168.1.45"}
+        self.assertEqual(self.client.get("/api/update/progress", environ_base=remote_env).status_code, 403)
+        self.assertEqual(
+            self.client.post("/api/update/download", json={"url": "https://github.com/Ender909v1/Media-Converter/releases/latest/download/Media.Converter.exe"}, environ_base=remote_env).status_code,
+            403,
+        )
+        self.assertEqual(self.client.post("/api/update/install", environ_base=remote_env).status_code, 403)
+
+        bad_dl = self.client.post(
+            "/api/update/download",
+            json={"url": "https://evil.example.com/malware.exe"},
+            environ_base={"REMOTE_ADDR": "127.0.0.1"},
+        )
+        self.assertEqual(bad_dl.status_code, 400)
+
+        script = updater.build_windows_updater_script(
+            Path(r"C:\Apps\Media Converter.exe"),
+            Path(r"C:\Apps\Media Converter.exe.new"),
+        )
+        self.assertIn("move /Y", script)
+        self.assertIn('start ""', script)
+        self.assertIn('del "%~f0"', script)
+
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            good_exe = Path(tmp) / "good.exe"
+            good_exe.write_bytes(b"MZ" + b"\x00" * 100)
+            bad_exe = Path(tmp) / "bad.exe"
+            bad_exe.write_bytes(b"<html>not an exe</html>")
+            self.assertTrue(updater.is_valid_pe_exe(good_exe))
+            self.assertFalse(updater.is_valid_pe_exe(bad_exe))
 
 
 if __name__ == "__main__":

@@ -9,20 +9,27 @@ import os
 import re
 import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
 import time
+import urllib.request
 import uuid
 import zipfile
 from pathlib import Path
 
 from flask import Flask, abort, jsonify, make_response, render_template, request, send_from_directory
 
-from updater import check_for_update
+from updater import (
+    ALLOWED_DOWNLOAD_PREFIX,
+    build_windows_updater_script,
+    check_for_update,
+    is_valid_pe_exe,
+)
 
 APP_NAME = "Media Converter"
-APP_VERSION = "3.1.0"  # bump together with version.json and GitHub release tags
+APP_VERSION = "3.2.0"  # bump together with version.json and GitHub release tags
 FROZEN = getattr(sys, "frozen", False)  # running as a PyInstaller .exe
 BASE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 # The .exe cannot write next to itself reliably, so it keeps work files in %TEMP%.
@@ -473,13 +480,143 @@ def service_worker():
     return resp
 
 
+_update_dl_lock = threading.Lock()
+_update_dl: dict = {
+    "status": "idle",
+    "percent": 0,
+    "downloaded": 0,
+    "total": 0,
+    "file": "",
+    "error": None,
+}
+
+
+def _update_dl_snapshot() -> dict:
+    with _update_dl_lock:
+        return {
+            "status": _update_dl["status"],
+            "percent": _update_dl["percent"],
+            "downloaded": _update_dl["downloaded"],
+            "total": _update_dl["total"],
+            "error": _update_dl["error"],
+            "can_self_update": FROZEN,
+        }
+
+
+def _set_update_dl(**fields) -> None:
+    with _update_dl_lock:
+        _update_dl.update(fields)
+
+
+def _is_allowed_update_download_url(url: str) -> bool:
+    if url.startswith(ALLOWED_DOWNLOAD_PREFIX):
+        return True
+    # Allow local test servers only when running unfrozen in test mode
+    if not FROZEN and os.environ.get("MEDIA_CONVERTER_UPDATE_URL") and url.startswith("http://127.0.0.1:"):
+        return True
+    return False
+
+
+def _choose_update_dest() -> Path:
+    if FROZEN:
+        candidate = Path(sys.executable).with_suffix(".exe.new")
+        try:
+            candidate.parent.mkdir(parents=True, exist_ok=True)
+            probe = candidate.with_suffix(".probe")
+            probe.write_bytes(b"")
+            probe.unlink(missing_ok=True)
+            return candidate
+        except OSError:
+            pass
+    return DOWNLOAD_DIR / "Media Converter-update.exe"
+
+
+def _download_windows_update(url: str, dest_path: Path) -> None:
+    tmp_path = dest_path.with_suffix(".tmp")
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": f"Media-Converter/{APP_VERSION}"})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            ctype = (resp.headers.get("Content-Type") or "").lower()
+            if "text/html" in ctype:
+                raise RuntimeError("Update file is not ready on GitHub yet.")
+            try:
+                total = int(resp.headers.get("Content-Length") or 0)
+            except ValueError:
+                total = 0
+            downloaded = 0
+            dest_path.parent.mkdir(parents=True, exist_ok=True)
+            with tmp_path.open("wb") as out:
+                while True:
+                    chunk = resp.read(65536)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    downloaded += len(chunk)
+                    pct = round(downloaded * 100 / total, 1) if total > 0 else 0
+                    _set_update_dl(downloaded=downloaded, total=total, percent=pct)
+        if not is_valid_pe_exe(tmp_path):
+            raise RuntimeError("Downloaded file is not a valid Windows executable.")
+        tmp_path.replace(dest_path)
+        _set_update_dl(status="ready", percent=100, file=str(dest_path), error=None)
+    except Exception as exc:
+        tmp_path.unlink(missing_ok=True)
+        _set_update_dl(status="error", error=str(exc))
+
+
 @app.get("/api/update")
 def api_update():
     refresh = request.args.get("refresh", "").lower() in ("1", "true", "yes")
     platform = request.args.get("platform", "windows").lower()
     if platform not in ("windows", "android", "web"):
         platform = "windows"
-    return jsonify(check_for_update(APP_VERSION, platform=platform, force_refresh=refresh))
+    info = check_for_update(APP_VERSION, platform=platform, force_refresh=refresh)
+    info["can_self_update"] = FROZEN
+    return jsonify(info)
+
+
+@app.get("/api/update/progress")
+def api_update_progress():
+    if not is_local_request():
+        return jsonify(error="Update status is only available on the host PC."), 403
+    return jsonify(_update_dl_snapshot())
+
+
+@app.post("/api/update/download")
+def api_update_download():
+    if not is_local_request():
+        return jsonify(error="Updates can only be downloaded on the host PC."), 403
+    if not request.is_json:
+        return jsonify(error="Expected JSON."), 415
+    data = request.get_json(silent=True) or {}
+    url = str(data.get("url") or "").strip()
+    if not _is_allowed_update_download_url(url):
+        return jsonify(error="Untrusted update download URL."), 400
+    with _update_dl_lock:
+        if _update_dl["status"] == "downloading":
+            return jsonify(_update_dl_snapshot())
+        _update_dl.update({"status": "downloading", "percent": 0, "downloaded": 0, "total": 0, "file": "", "error": None})
+    dest_path = _choose_update_dest()
+    threading.Thread(target=_download_windows_update, args=(url, dest_path), daemon=True).start()
+    return jsonify(_update_dl_snapshot())
+
+
+@app.post("/api/update/install")
+def api_update_install():
+    if not is_local_request():
+        return jsonify(error="Updates can only be installed on the host PC."), 403
+    if not FROZEN:
+        return jsonify(error="Auto-install is only available in the standalone .exe."), 400
+    with _update_dl_lock:
+        ready_file = _update_dl.get("file") if _update_dl.get("status") == "ready" else ""
+    if not ready_file or not is_valid_pe_exe(Path(ready_file)):
+        return jsonify(error="No verified update executable is ready to install."), 400
+
+    bat_path = Path(tempfile.gettempdir()) / "media_converter_update.bat"
+    bat_path.write_text(build_windows_updater_script(Path(sys.executable), Path(ready_file)), encoding="utf-8")
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+    subprocess.Popen(["cmd.exe", "/d", "/c", str(bat_path)], creationflags=flags, close_fds=True)
+    threading.Timer(0.4, lambda: os._exit(0)).start()
+    return jsonify(ok=True, status="installing")
 
 
 @app.get("/api/phone-info")

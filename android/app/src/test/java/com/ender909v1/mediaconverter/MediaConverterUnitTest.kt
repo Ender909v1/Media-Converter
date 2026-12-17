@@ -47,4 +47,14 @@ class MediaConverterUnitTest {
         assertFalse(upToDate.updateAvailable)
         assertFalse(upToDate.forceUpdate)
     }
+
+    @Test
+    fun sanitizesUntrustedDownloadUrls() {
+        val trusted = "https://github.com/Ender909v1/Media-Converter/releases/latest/download/Media-Converter-Android.apk"
+        assertEquals(trusted, UpdateChecker.sanitizeDownloadUrl(trusted))
+        assertEquals(
+            UpdateChecker.DEFAULT_DOWNLOAD_URL,
+            UpdateChecker.sanitizeDownloadUrl("https://evil.example.com/fake.apk"),
+        )
+    }
 }

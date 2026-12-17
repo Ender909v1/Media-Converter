@@ -8,22 +8,31 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.Settings
 import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import com.ender909v1.mediaconverter.databinding.ActivityMainBinding
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
 import java.util.UUID
 
 class MainActivity : AppCompatActivity() {
@@ -32,6 +41,17 @@ class MainActivity : AppCompatActivity() {
     private var forceUpdateDialog: AlertDialog? = null
     private var latestDownloadUrl: String = UpdateChecker.DEFAULT_DOWNLOAD_URL
     private var pendingDownloadAfterPerm: Boolean = false
+    private var pendingInstallApk: File? = null
+
+    private val installPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val apk = pendingInstallApk
+        if (apk != null && (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls())) {
+            pendingInstallApk = null
+            launchApkInstaller(apk)
+        }
+    }
 
     private val storagePermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -111,7 +131,7 @@ class MainActivity : AppCompatActivity() {
             binding.updateBannerCard.visibility = View.GONE
         }
         binding.downloadBannerBtn.setOnClickListener {
-            openExternalUrl(latestDownloadUrl)
+            startBannerApkUpdate(latestDownloadUrl)
         }
 
         binding.updateEngineBtn.setOnClickListener {
@@ -158,28 +178,178 @@ class MainActivity : AppCompatActivity() {
     private fun showForceUpdateDialog(status: UpdateStatus) {
         if (forceUpdateDialog?.isShowing == true) return
         val notes = if (status.releaseNotes.isNotBlank()) "\n\n${status.releaseNotes}" else ""
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val smallPad = (12 * resources.displayMetrics.density).toInt()
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, smallPad, pad, 0)
+        }
+        val msgView = TextView(this).apply {
+            text = "A required update is needed to continue.\n" +
+                "Installed: v${status.currentVersion}\n" +
+                "New version: v${status.latestVersion}$notes"
+            textSize = 14f
+        }
+        val progressIndicator = LinearProgressIndicator(this).apply {
+            visibility = View.GONE
+            max = 100
+            setPadding(0, smallPad, 0, 0)
+        }
+        val statusView = TextView(this).apply {
+            visibility = View.GONE
+            textSize = 13f
+            setPadding(0, (8 * resources.displayMetrics.density).toInt(), 0, 0)
+        }
+        container.addView(msgView)
+        container.addView(progressIndicator)
+        container.addView(statusView)
+
         forceUpdateDialog = MaterialAlertDialogBuilder(this)
             .setTitle(R.string.update_required_title)
-            .setMessage(
-                "A required update is needed to continue.\n" +
-                    "Installed: v${status.currentVersion}\n" +
-                    "New version: v${status.latestVersion}$notes"
-            )
+            .setView(container)
             .setCancelable(false)
             .setPositiveButton(R.string.download_update, null)
             .setNegativeButton(R.string.check_again, null)
+            .setNeutralButton("Open in Browser", null)
             .create()
             .apply {
                 setOnShowListener {
-                    getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                        openExternalUrl(status.downloadUrl)
+                    val downloadBtn = getButton(AlertDialog.BUTTON_POSITIVE)
+                    val recheckBtn = getButton(AlertDialog.BUTTON_NEGATIVE)
+                    val browserBtn = getButton(AlertDialog.BUTTON_NEUTRAL)
+                    browserBtn.visibility = View.GONE
+                    browserBtn.setOnClickListener {
+                        openExternalUrl(UpdateChecker.DEFAULT_DOWNLOAD_URL)
                     }
-                    getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
+                    downloadBtn.setOnClickListener {
+                        startApkUpdateDownload(
+                            status.downloadUrl,
+                            downloadBtn,
+                            recheckBtn,
+                            browserBtn,
+                            progressIndicator,
+                            statusView,
+                        )
+                    }
+                    recheckBtn.setOnClickListener {
                         checkAppUpdates()
                     }
                 }
                 show()
             }
+    }
+
+    private fun startBannerApkUpdate(url: String) {
+        if (!url.endsWith(".apk", ignoreCase = true)) {
+            openExternalUrl(url)
+            return
+        }
+        binding.downloadBannerBtn.isEnabled = false
+        binding.updateBannerText.text = "Downloading update…"
+        lifecycleScope.launch {
+            try {
+                val dest = apkDestinationFile()
+                UpdateChecker.downloadApk(url, dest) { pct, dl, total ->
+                    runOnUiThread {
+                        binding.updateBannerText.text = formatDownloadProgress(pct, dl, total)
+                    }
+                }
+                binding.updateBannerText.text = "Launching installer…"
+                launchApkInstaller(dest)
+            } catch (e: Exception) {
+                binding.updateBannerText.text = "Update download failed: ${e.message}"
+                openExternalUrl(UpdateChecker.DEFAULT_DOWNLOAD_URL)
+            } finally {
+                binding.downloadBannerBtn.isEnabled = true
+            }
+        }
+    }
+
+    private fun startApkUpdateDownload(
+        url: String,
+        downloadBtn: Button,
+        recheckBtn: Button,
+        browserBtn: Button,
+        progressBar: LinearProgressIndicator,
+        statusView: TextView,
+    ) {
+        if (!url.endsWith(".apk", ignoreCase = true)) {
+            openExternalUrl(url)
+            return
+        }
+        downloadBtn.isEnabled = false
+        recheckBtn.isEnabled = false
+        browserBtn.visibility = View.GONE
+        progressBar.visibility = View.VISIBLE
+        progressBar.isIndeterminate = true
+        statusView.visibility = View.VISIBLE
+        statusView.text = "Connecting to GitHub…"
+
+        lifecycleScope.launch {
+            try {
+                val dest = apkDestinationFile()
+                UpdateChecker.downloadApk(url, dest) { pct, dl, total ->
+                    runOnUiThread {
+                        if (pct >= 0) {
+                            progressBar.isIndeterminate = false
+                            progressBar.progress = pct
+                        } else {
+                            progressBar.isIndeterminate = true
+                        }
+                        statusView.text = formatDownloadProgress(pct, dl, total)
+                    }
+                }
+                progressBar.isIndeterminate = false
+                progressBar.progress = 100
+                statusView.text = "Download complete. Launching Android installer…"
+                downloadBtn.text = "Install Update"
+                downloadBtn.isEnabled = true
+                recheckBtn.isEnabled = true
+                launchApkInstaller(dest)
+            } catch (e: Exception) {
+                progressBar.visibility = View.GONE
+                statusView.text = "Download failed: ${e.message ?: "Unknown error"}"
+                downloadBtn.text = "Retry"
+                downloadBtn.isEnabled = true
+                recheckBtn.isEnabled = true
+                browserBtn.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    private fun apkDestinationFile(): File {
+        val dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: cacheDir
+        if (!dir.exists()) dir.mkdirs()
+        return File(dir, "Media-Converter-update.apk")
+    }
+
+    private fun formatDownloadProgress(pct: Int, downloaded: Long, total: Long): String {
+        val dlMb = String.format(Locale.US, "%.1f", downloaded / (1024.0 * 1024.0))
+        return if (total > 0) {
+            val totalMb = String.format(Locale.US, "%.1f", total / (1024.0 * 1024.0))
+            "Downloading update… $pct% ($dlMb / $totalMb MB)"
+        } else {
+            "Downloading update… $dlMb MB"
+        }
+    }
+
+    private fun launchApkInstaller(apkFile: File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            pendingInstallApk = apkFile
+            val permIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:$packageName"),
+            )
+            installPermissionLauncher.launch(permIntent)
+            return
+        }
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        startActivity(intent)
     }
 
     private fun startDownload() {
