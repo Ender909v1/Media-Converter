@@ -11,7 +11,17 @@ Free, no ads, with built-in force-update support and a matching purple rounded-s
 ![Mobile](https://img.shields.io/badge/Mobile-PWA%20%2B%20Android%20APK-7C3AED)
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB)
 
+[**Download for Windows (.exe)**](https://github.com/Ender909v1/Media-Converter/releases/latest/download/Media.Converter.exe) · [**Download for Android (.apk)**](https://github.com/Ender909v1/Media-Converter/releases/latest/download/Media-Converter-Android.apk) · [**All Releases**](https://github.com/Ender909v1/Media-Converter/releases/latest)
+
 </div>
+
+---
+
+## Download
+
+- **Windows (`.exe`):** [`Media.Converter.exe`](https://github.com/Ender909v1/Media-Converter/releases/latest/download/Media.Converter.exe) — double-click to run (FFmpeg included).
+- **Android (`.apk`):** [`Media-Converter-Android.apk`](https://github.com/Ender909v1/Media-Converter/releases/latest/download/Media-Converter-Android.apk) — standalone mobile app, or use the built-in **Phone App** Wi-Fi PWA for iOS & Android.
+- **Releases Page:** [github.com/Ender909v1/Media-Converter/releases/latest](https://github.com/Ender909v1/Media-Converter/releases/latest)
 
 ---
 

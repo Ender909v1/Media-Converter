@@ -3,6 +3,7 @@ name: Build Windows & Android
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -48,3 +49,28 @@ jobs:
         with:
           name: Media-Converter-Android-APK
           path: android/app/build/outputs/apk/debug/*.apk
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ windows-build, android-build ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Media-Converter-Windows
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: Media-Converter-Android-APK
+          path: release-assets-apk
+      - name: Prepare release assets
+        run: |
+          APK_FILE=$(find release-assets-apk -name '*.apk' | head -n 1)
+          cp "$APK_FILE" release-assets/Media-Converter-Android.apk
+          ls -lh release-assets/
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release-assets/*
