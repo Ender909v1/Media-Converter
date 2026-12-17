@@ -1,138 +1,90 @@
 <div align="center">
 
-# 🎬 YouTube Downloader
+<img src="source/static/icons/icon.svg" alt="Media Converter icon" width="88" height="88">
 
-**Download YouTube videos as MP4 or music as MP3 — single links or whole playlists.**
-A small, free Windows app. No install, no ads, no account.
+# Media Converter
 
-![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?logo=windows&logoColor=white)
-![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
-![yt-dlp](https://img.shields.io/badge/powered%20by-yt--dlp-FF0000?logo=youtube&logoColor=white)
+**Download YouTube, Facebook, and TikTok videos as MP4 or MP3 — on Windows and Mobile.**
+Free, no ads, with built-in force-update support and a matching purple rounded-square icon.
 
-[**⬇️ Download the app**](https://github.com/Ender909v1/YouTube-Downloader/releases/latest)
-
-<img src="docs/screenshot.png" alt="YouTube Downloader app window with the side menu" width="760">
+![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-7C3AED)
+![Mobile](https://img.shields.io/badge/Mobile-PWA%20%2B%20Android%20APK-7C3AED)
+![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB)
 
 </div>
 
 ---
 
-## ✨ Features
+## Features
 
 | | |
 |---|---|
-| 🔗 **Link** | Paste one video link and get a single MP4 or MP3 file. |
-| 📃 **Playlist** | Paste a playlist link, or several video links (one per line). Save each file, or everything at once as a **.zip**. |
-| 🔞 **Age-restricted videos** | **Sign in** page: sign in to YouTube inside the app, or use your Firefox/Chrome/Edge/Brave sign-in. **Cookies** page: use an exported `cookies.txt`. |
-| ⏹️ **Cancel** | Stop a running download or playlist at any time. |
-| 📚 **Side menu** | Collapse it to icons or expand it. On narrow windows it slides over the page. |
-| 🎵 **MP3** | Best-quality VBR audio (~245 kbps) with title metadata, no clipping. |
-| 🎞️ **MP4** | H.264 video + AAC audio, up to 1080p. Plays in the built-in Windows player. |
-| 🔢 **Ordered** | Playlist files are numbered in playlist order: `001 - Title.mp3`, `002 - Title.mp3`, … |
-| 📦 **All-in-one** | One `.exe` with FFmpeg built in. Nothing else to install. |
-| 🌙 **Dark mode** | Follows your Windows light/dark setting. |
+| **YouTube, Facebook & TikTok** | Paste a single link from YouTube, Facebook, or TikTok and convert to **MP4** (H.264 + AAC) or **MP3** (~245 kbps VBR audio). |
+| **Batch / Playlist** | Paste a YouTube playlist link or multiple links from YouTube, Facebook, and TikTok (one per line), and download all as a `.zip`. |
+| **Phone App (2 ways)** | **1) Installable PWA + Wi-Fi QR Companion** for iOS & Android directly from the desktop/web app.<br>**2) Standalone Android App** (`android/`) built with `youtubedl-android` + FFmpeg (supports Android Share Sheet). |
+| **Force Update** | Checks `version.json` on GitHub (`latest_version`, `min_version`). **Every** newer release forces an update with a non-dismissible modal and HTTP `426` API guard. |
+| **Sign-in & Cookies** | Supports in-app YouTube sign-in (desktop), Firefox/Chrome/Edge/Brave cookies, or exported `cookies.txt` for restricted/private videos. |
+| **Cancel & Dark Mode** | Cancel running downloads anytime; follows system light/dark mode. |
 
-## 🚀 Getting started
+---
 
-1. Download **`YouTube Downloader.exe`** from the [latest release](https://github.com/Ender909v1/YouTube-Downloader/releases/latest).
-2. Double-click it. The app opens in its own window (first start takes a few seconds).
-3. Pick **Link** or **Playlist** in the menu, paste a link, choose **MP4** or **MP3**, and press **Generate**.
-4. When it finishes, click **Download** and choose where to save.
+## Project Structure
 
-### 🔞 Age-restricted videos
+```
+Media-Converter/
+├── version.json                 # Remote update & force-update manifest
+├── scripts/
+│   └── generate_icons.py        # Generates PC (.ico, .svg) & Mobile (PWA, iOS, Android) icons
+├── source/
+│   ├── app.py                   # Flask backend (yt-dlp, update API, PWA, Wi-Fi Phone Server)
+│   ├── updater.py               # Version comparison & force-update evaluator
+│   ├── desktop.py               # Native Windows window (pywebview)
+│   ├── build.bat                # Builds single-file "Media Converter.exe"
+│   ├── requirements.txt
+│   ├── static/                  # Purple rounded-square icons, manifest.webmanifest, sw.js
+│   └── templates/index.html     # Responsive Desktop + Mobile PWA UI
+├── android/                     # Standalone Android Kotlin app (youtubedl-android + FFmpeg)
+├── tests/
+│   └── test_app.py              # Automated backend, update, PWA, and security tests
+└── .github/workflows/build.yml  # CI build for Windows .exe and Android .apk
+```
 
-YouTube only serves these to a signed-in, age-verified account. Pick one way:
+---
 
-| Way | How | Notes |
-|---|---|---|
-| **Sign in in this app** | **Sign in** page → **Sign in to YouTube** → accept → sign in on Google's page. | Easiest. You sign in once. Google may sometimes refuse sign-in in app windows. |
-| **Browser sign-in** | **Sign in** page → pick your browser. | Works best with Firefox. Newer Chrome/Edge/Brave lock their sign-in, so this often fails. |
-| **cookies.txt** | Export cookies for youtube.com with the *Get cookies.txt LOCALLY* extension, then **Cookies** page → choose the file → **Use this file**. | Works with any browser. Export a new file when it expires. |
+## Run & Build on Windows
 
-> [!WARNING]
-> Your saved sign-in and any `cookies.txt` file give access to your YouTube account. They stay on your PC and are only sent to YouTube. Never share them. Click **Sign out** on the **Sign in** page to delete the app's saved sign-in.
-
-> [!NOTE]
-> The app is not code-signed, so Windows may show **"Windows protected your PC"** the first time.
-> Click **More info → Run anyway**.
-
-## 🛠️ Build from source
-
-You need **Windows** and **Python 3.10+**.
+Requires **Windows** and **Python 3.11+**:
 
 ```bat
-git clone https://github.com/Ender909v1/YouTube-Downloader.git
-cd YouTube-Downloader\source
+cd source
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 build.bat
 ```
 
-`build.bat` creates `YouTube Downloader.exe` in the repository root.
+`build.bat` creates **`Media Converter.exe`** in the repository root.
 
-Run it without building:
+Run without building:
 
 | Mode | Command |
 |---|---|
-| Desktop window | `.venv\Scripts\python desktop.py` |
-| In your browser | `.venv\Scripts\python app.py`, then open <http://127.0.0.1:5000> |
+| Desktop window | `source\.venv\Scripts\python source\desktop.py` |
+| Local web app | `source\.venv\Scripts\python source\app.py` (open `http://127.0.0.1:5000`) |
+| LAN Phone mode | `source\.venv\Scripts\python source\app.py --lan` (or toggle **Phone App → Start Phone Server** in the UI) |
 
-## 📁 Project structure
+---
 
-```
-YouTube-Downloader/
-├── source/
-│   ├── app.py              # Flask server: runs yt-dlp in the background, reports progress, sign-in settings
-│   ├── desktop.py          # Native window (pywebview), Save dialog, in-app YouTube sign-in
-│   ├── templates/
-│   │   └── index.html      # The UI
-│   ├── build.bat           # Builds the single-file .exe with PyInstaller
-│   └── requirements.txt
-└── docs/
-    └── screenshot.png
-```
+## Standalone Android App
 
-## ❓ Troubleshooting
+The `android/` folder is a complete Android Studio / Gradle project (`com.ender909v1.mediaconverter`) using `io.github.junkfood02.youtubedl-android:0.18.1` + bundled FFmpeg:
 
-<details>
-<summary><b>Downloads suddenly stopped working</b></summary>
+- Open `android/` in Android Studio or run via GitHub Actions (`.github/workflows/build.yml`).
+- Or run locally with Gradle: `cd android && gradle testDebugUnitTest assembleDebug`.
 
-YouTube changes often. Update yt-dlp and rebuild:
+---
+
+## Run Automated Tests
 
 ```bat
-cd source
-.venv\Scripts\python -m pip install -U yt-dlp
-build.bat
+source\.venv\Scripts\python -m unittest discover -s tests -v
 ```
-</details>
-
-<details>
-<summary><b>An MP4 plays sound but shows no picture</b></summary>
-
-Files made by older versions may use the AV1 codec. Download them again with the current version (H.264), or install the free **AV1 Video Extension** from the Microsoft Store.
-</details>
-
-<details>
-<summary><b>Some videos in a playlist are missing</b></summary>
-
-Private, deleted, or age-restricted videos are skipped so the rest of the playlist can still finish.
-Sign in (see [Age-restricted videos](#-age-restricted-videos)) to include age-restricted ones.
-</details>
-
-<details>
-<summary><b>"Sign in to confirm your age" or "Chrome protects its sign-in"</b></summary>
-
-The video is age-restricted. Use **Sign in in this app**, Firefox, or a `cookies.txt` file. Chrome, Edge and Brave lock their sign-in, so the app usually cannot read it directly.
-</details>
-
-## 🙏 Built with
-
-- [yt-dlp](https://github.com/yt-dlp/yt-dlp) — the download engine
-- [Flask](https://flask.palletsprojects.com/) — local web server for the UI
-- [pywebview](https://pywebview.flowrl.com/) — native desktop window
-- [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg) — bundled FFmpeg
-- [PyInstaller](https://pyinstaller.org/) — single-file `.exe`
-
-## ⚠️ Disclaimer
-
-This tool is for personal use. Only download videos you own or have permission to download, and respect [YouTube's Terms of Service](https://www.youtube.com/t/terms) and copyright law.

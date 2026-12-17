@@ -1,0 +1,50 @@
+name: Build Windows & Android
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  windows-build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          cd source
+          python -m venv .venv
+          .venv\Scripts\python -m pip install --upgrade pip
+          .venv\Scripts\python -m pip install -r requirements.txt
+      - name: Run unit tests
+        run: source\.venv\Scripts\python -m unittest discover -s tests -v
+      - name: Build Windows exe
+        run: source\build.bat
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Media-Converter-Windows
+          path: "Media Converter.exe"
+
+  android-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+      - name: Run unit tests & build Debug APK
+        working-directory: android
+        run: gradle testDebugUnitTest assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Media-Converter-Android-APK
+          path: android/app/build/outputs/apk/debug/*.apk

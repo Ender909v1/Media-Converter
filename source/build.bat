@@ -1,13 +1,15 @@
 @echo off
-rem Builds "YouTube Downloader.exe" (single file, no console window)
+rem Builds "Media Converter.exe" (single file, no console window)
 rem into the folder above this one, so users only see the .exe.
 cd /d "%~dp0"
 .venv\Scripts\python -m PyInstaller --noconfirm --clean --onefile --windowed ^
-  --name "YouTube Downloader" ^
+  --name "Media Converter" ^
+  --icon "static\icons\icon.ico" ^
   --distpath .. ^
   --workpath build ^
   --specpath . ^
   --add-data "templates;templates" ^
+  --add-data "static;static" ^
   --collect-all imageio_ffmpeg ^
   --collect-submodules yt_dlp ^
   --collect-all webview ^

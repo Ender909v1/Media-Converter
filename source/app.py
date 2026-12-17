@@ -1,10 +1,14 @@
-"""YouTube downloader: Flask backend wrapping yt-dlp.
+"""Media Converter: Flask backend wrapping yt-dlp for YouTube, Facebook, and TikTok.
 
 Run:  .venv\\Scripts\\python app.py   then open http://127.0.0.1:5000
 """
+from __future__ import annotations
+
+import json
 import os
 import re
 import shutil
+import socket
 import sys
 import tempfile
 import threading
@@ -13,34 +17,42 @@ import uuid
 import zipfile
 from pathlib import Path
 
-import json
-
 import imageio_ffmpeg
+import segno
 import yt_dlp
-from flask import Flask, abort, jsonify, render_template, request, send_from_directory
+from flask import Flask, abort, jsonify, make_response, render_template, request, send_from_directory
+from werkzeug.serving import make_server
 
-APP_VERSION = "2.0"  # bump together with the GitHub release tag (v2.0)
+from updater import check_for_update
+
+APP_NAME = "Media Converter"
+APP_VERSION = "3.0.0"  # bump together with version.json and GitHub release tags
 FROZEN = getattr(sys, "frozen", False)  # running as a PyInstaller .exe
 BASE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 # The .exe cannot write next to itself reliably, so it keeps work files in %TEMP%.
-DOWNLOAD_DIR = Path(tempfile.gettempdir()) / "yt-downloader" if FROZEN else BASE_DIR / "downloads"
+DOWNLOAD_DIR = Path(tempfile.gettempdir()) / "media-converter" if FROZEN else BASE_DIR / "downloads"
 DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
 FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 JOB_TTL_SECONDS = 60 * 60  # delete finished jobs after 1 hour
+DEFAULT_LAN_PORT = 5874
 
-YT_URL = re.compile(r"^https?://([a-z0-9-]+\.)*(youtube\.com|youtu\.be)/", re.I)
+YOUTUBE_URL = re.compile(r"^https?://([a-z0-9-]+\.)*(youtube\.com|youtu\.be)/", re.I)
+FACEBOOK_URL = re.compile(r"^https?://([a-z0-9-]+\.)*(facebook\.com|fb\.watch|fb\.com)/", re.I)
+TIKTOK_URL = re.compile(r"^https?://([a-z0-9-]+\.)*tiktok\.com/", re.I)
 
-# Sign-in for age-restricted videos: yt-dlp downloads as the user, using the YouTube
-# cookies from their own browser or from a cookies.txt file they exported.
-SETTINGS_DIR = Path(os.environ.get("APPDATA", tempfile.gettempdir())) / "YouTube Downloader" if FROZEN else BASE_DIR
+SETTINGS_DIR = Path(os.environ.get("APPDATA", tempfile.gettempdir())) / "Media Converter" if FROZEN else BASE_DIR
 SETTINGS_FILE = SETTINGS_DIR / "settings.json"
 COOKIE_BROWSERS = ("firefox", "chrome", "edge", "brave")
 COOKIE_SOURCES = ("none", "app", "file") + COOKIE_BROWSERS
-# Written by desktop.py after the user accepts and signs in to Google in an app window.
-APP_COOKIE_FILE = SETTINGS_DIR / "youtube-cookies.txt"
+APP_COOKIE_FILE = SETTINGS_DIR / "cookies-app.txt"
+LEGACY_COOKIE_FILE = SETTINGS_DIR / "youtube-cookies.txt"
 DEFAULT_SETTINGS = {"cookie_source": "none", "cookie_file": ""}
 
-app = Flask(__name__, template_folder=str(BASE_DIR / "templates"))
+app = Flask(
+    __name__,
+    template_folder=str(BASE_DIR / "templates"),
+    static_folder=str(BASE_DIR / "static"),
+)
 
 
 class QuietLogger:
@@ -52,6 +64,128 @@ class QuietLogger:
     def error(self, msg): pass
 
 
+def detect_platform(url: str) -> str | None:
+    """Identify supported video platform from URL."""
+    u = url.strip()
+    if YOUTUBE_URL.match(u):
+        return "youtube"
+    if FACEBOOK_URL.match(u):
+        return "facebook"
+    if TIKTOK_URL.match(u):
+        return "tiktok"
+    return None
+
+
+def is_supported_url(url: str) -> bool:
+    return detect_platform(url) is not None
+
+
+def active_app_cookie_file() -> Path:
+    """Return active app cookie file, migrating legacy youtube-cookies.txt if present."""
+    if not APP_COOKIE_FILE.is_file() and LEGACY_COOKIE_FILE.is_file():
+        try:
+            APP_COOKIE_FILE.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(LEGACY_COOKIE_FILE, APP_COOKIE_FILE)
+        except OSError:
+            return LEGACY_COOKIE_FILE
+    return APP_COOKIE_FILE
+
+
+def is_local_request() -> bool:
+    addr = (request.remote_addr or "").strip()
+    return addr in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+
+def get_lan_ip() -> str:
+    """Determine the local LAN IPv4 address without sending network traffic."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(("8.8.8.8", 80))
+        ip = sock.getsockname()[0]
+        return ip or "127.0.0.1"
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        sock.close()
+
+
+class LanServerController:
+    """On-demand LAN HTTP server so phones on the same Wi-Fi can open the PWA."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._server = None
+        self._thread = None
+        self._port = DEFAULT_LAN_PORT
+
+    def is_running(self) -> bool:
+        with self._lock:
+            return self._server is not None
+
+    def port(self) -> int:
+        with self._lock:
+            return self._port
+
+    def start(self, preferred_port: int = DEFAULT_LAN_PORT) -> int:
+        with self._lock:
+            if self._server is not None:
+                return self._port
+            try:
+                server = make_server("0.0.0.0", preferred_port, app, threaded=True)
+                actual_port = preferred_port
+            except OSError:
+                server = make_server("0.0.0.0", 0, app, threaded=True)
+                actual_port = server.server_port
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            self._server = server
+            self._thread = thread
+            self._port = actual_port
+            return actual_port
+
+    def stop(self) -> None:
+        with self._lock:
+            server = self._server
+            self._server = None
+            self._thread = None
+        if server is not None:
+            server.shutdown()
+            server.server_close()
+
+
+lan_controller = LanServerController()
+
+
+def build_phone_info() -> dict:
+    lan_ip = get_lan_ip()
+    running = lan_controller.is_running()
+    port = lan_controller.port()
+    if not running and request.host:
+        host_only = request.host.split(":")[0]
+        if host_only not in ("127.0.0.1", "localhost"):
+            # Already accessed over LAN (e.g. python app.py --lan)
+            running = True
+            if ":" in request.host:
+                try:
+                    port = int(request.host.rsplit(":", 1)[1])
+                except ValueError:
+                    pass
+            lan_ip = host_only
+    url = f"http://{lan_ip}:{port}"
+    qr_svg = ""
+    if running:
+        qr = segno.make(url)
+        qr_svg = qr.svg_inline(scale=5, border=2, dark="#1b1d22", light="#ffffff")
+    return {
+        "lan_ip": lan_ip,
+        "port": port,
+        "url": url,
+        "lan_enabled": running,
+        "qr_svg": qr_svg,
+        "is_local": is_local_request(),
+    }
+
+
 def load_settings() -> dict:
     try:
         saved = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
@@ -60,7 +194,7 @@ def load_settings() -> dict:
     settings = {**DEFAULT_SETTINGS, **{k: v for k, v in saved.items() if k in DEFAULT_SETTINGS}}
     if settings["cookie_source"] not in COOKIE_SOURCES:
         settings["cookie_source"] = "none"
-    if settings["cookie_source"] == "app" and not APP_COOKIE_FILE.is_file():
+    if settings["cookie_source"] == "app" and not active_app_cookie_file().is_file():
         settings["cookie_source"] = "none"  # signed out, or the file was deleted
     return settings
 
@@ -70,13 +204,22 @@ def save_settings(settings: dict) -> None:
     SETTINGS_FILE.write_text(json.dumps(settings, indent=2), encoding="utf-8")
 
 
-def friendly_error(msg: str, settings: dict, browser_unreadable: bool = False) -> str:
+def friendly_error(msg: str, settings: dict, browser_unreadable: bool = False,
+                   platforms: set[str] | None = None) -> str:
     """Turn yt-dlp's sign-in and cookie errors into steps the user can follow."""
     signed_in = settings["cookie_source"] != "none"
+    platforms = platforms or set()
+    lower = msg.lower()
+
     if browser_unreadable:
-        # The job fell back to no sign-in because the browser's cookies were locked.
         msg = "failed to load cookies: " + msg
-    elif "confirm your age" in msg or "not a bot" in msg or "members-only" in msg.lower():
+    elif any(p in platforms for p in ("facebook", "tiktok")) and (
+            "login" in lower or "logged in" in lower or "cookies" in lower
+            or "private" in lower or "unavailable" in lower):
+        names = " / ".join(p.title() for p in sorted(platforms) if p in ("facebook", "tiktok"))
+        return (f"{names} requires sign-in or blocked unauthenticated access for this video. "
+                "Export a cookies.txt file while signed in on your browser, then choose it on the Cookies page.")
+    elif "confirm your age" in msg or "not a bot" in msg or "members-only" in lower:
         if not signed_in:
             return ("YouTube needs you to be signed in for this video (age-restricted). "
                     "Open Sign in in the menu, or use a cookies.txt file on the Cookies page. "
@@ -91,27 +234,26 @@ def friendly_error(msg: str, settings: dict, browser_unreadable: bool = False) -
         return (f"YouTube still asks for sign-in. Make sure you are signed in to YouTube in "
                 f"{settings['cookie_source'].title()} with an age-verified account.")
     if signed_in and settings["cookie_source"] in COOKIE_BROWSERS and (
-            "cookie" in msg.lower() or "DPAPI" in msg or "decrypt" in msg.lower()):
+            "cookie" in lower or "dpapi" in lower or "decrypt" in lower):
         browser = settings["cookie_source"].title()
         if settings["cookie_source"] == "firefox":
             return ("Could not read your sign-in from Firefox. Close Firefox completely and try "
                     "again. If it still fails, use a cookies.txt file on the Cookies page.")
-        # Chrome-based browsers now use app-bound cookie encryption that yt-dlp cannot
-        # decrypt, so closing the browser rarely helps. Point straight at cookies.txt.
         return (f"{browser} protects its sign-in so this app cannot read it. Use a cookies.txt file "
-                f"instead: in {browser}, sign in to YouTube, export cookies with the "
+                f"instead: in {browser}, sign in, export cookies with the "
                 "\"Get cookies.txt LOCALLY\" extension, then choose it on the Cookies page.")
     return msg
 
 
 jobs: dict[str, dict] = {}
 jobs_lock = threading.Lock()
-cancel_events: dict[str, threading.Event] = {}  # set by /api/cancel, read by the job thread
+cancel_events: dict[str, threading.Event] = {}
 
 
 def update(job_id: str, **fields) -> None:
     with jobs_lock:
-        jobs[job_id].update(fields)
+        if job_id in jobs:
+            jobs[job_id].update(fields)
 
 
 def ydl_options(fmt: str, out_dir: Path, playlist: bool, hook, pp_hook=None,
@@ -121,7 +263,9 @@ def ydl_options(fmt: str, out_dir: Path, playlist: bool, hook, pp_hook=None,
         "outtmpl": str(out_dir / name),
         "ffmpeg_location": FFMPEG,
         "noplaylist": not playlist,
-        "ignoreerrors": playlist,  # skip private/removed videos inside a playlist
+        "ignoreerrors": playlist,
+        "windowsfilenames": True,
+        "trim_file_name": 120,
         "quiet": True,
         "no_warnings": True,
         "noprogress": True,
@@ -136,27 +280,25 @@ def ydl_options(fmt: str, out_dir: Path, playlist: bool, hook, pp_hook=None,
     if fmt == "mp3":
         opts["format"] = "bestaudio/best"
         opts["postprocessors"] = [
-            # "0" = LAME VBR V0 (~245 kbps), the best MP3 quality setting.
             {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "0"},
             {"key": "FFmpegMetadata"},
         ]
-        # Loud YouTube uploads peak above 0 dBFS; without headroom the MP3 clips
-        # and crackles on loud parts. 1.5 dB is inaudible as a volume change.
         opts["postprocessor_args"] = {"extractaudio": ["-af", "volume=-1.5dB"]}
     else:
-        # Prefer H.264 + AAC: YouTube's best MP4 video is often AV1, which the default
-        # Windows player cannot decode (plays sound with no picture).
-        opts["format"] = "bv*+ba/b"
+        opts["format"] = "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b[ext=mp4]/b"
         opts["format_sort"] = ["vcodec:h264", "res", "fps", "acodec:aac"]
         opts["merge_output_format"] = "mp4"
+        opts["postprocessors"] = [
+            {"key": "FFmpegVideoRemuxer", "preferedformat": "mp4"},
+        ]
     return opts
 
 
 def run_job(job_id: str, urls: list[str], fmt: str, playlist_mode: bool) -> None:
     out_dir = DOWNLOAD_DIR / job_id
     out_dir.mkdir(parents=True, exist_ok=True)
-    # A single playlist URL is expanded by yt-dlp; a pasted list of links is looped here.
     use_playlist = playlist_mode and len(urls) == 1
+    platforms = {p for u in urls if (p := detect_platform(u))}
 
     cancel = cancel_events[job_id]
     settings = load_settings()
@@ -166,15 +308,12 @@ def run_job(job_id: str, urls: list[str], fmt: str, playlist_mode: bool) -> None
     if settings["cookie_source"] == "file" and settings["cookie_file"]:
         cookie_src = settings["cookie_file"]
     elif settings["cookie_source"] == "app":
-        cookie_src = APP_COOKIE_FILE
+        cookie_src = active_app_cookie_file()
     if cookie_src:
-        # yt-dlp writes cookies back when it finishes, so give it a private copy
-        # instead of the user's file. The copy is deleted when the job ends.
         cookie_copy = out_dir / ".cookies.txt"
     auth = {"cookie_browser": cookie_browser, "cookie_file": cookie_copy}
 
     def check_cancel(_=None):
-        # Raising inside a yt-dlp hook stops the download at the next chunk.
         if cancel.is_set():
             raise yt_dlp.utils.DownloadCancelled("Cancelled")
 
@@ -197,8 +336,6 @@ def run_job(job_id: str, urls: list[str], fmt: str, playlist_mode: bool) -> None
     browser_unreadable = False
 
     def is_cookie_load_error(e: Exception) -> bool:
-        # yt-dlp reports CookieLoadError through report_error, which (without ignoreerrors)
-        # raises a DownloadError carrying the original exception in exc_info.
         if isinstance(e, yt_dlp.cookies.CookieLoadError):
             return True
         exc_info = getattr(e, "exc_info", None)
@@ -212,12 +349,10 @@ def run_job(job_id: str, urls: list[str], fmt: str, playlist_mode: bool) -> None
         except (yt_dlp.cookies.CookieLoadError, yt_dlp.utils.DownloadError) as e:
             if not (auth["cookie_browser"] and is_cookie_load_error(e)):
                 raise
-            # The browser's sign-in cannot be read (newer Chrome/Edge/Brave lock it).
-            # Download without sign-in instead of failing every video, and say so.
             browser_unreadable = True
             auth = {"cookie_browser": None, "cookie_file": None}
             update(job_id, notes=[f"Could not read your {cookie_browser.title()} sign-in, so this "
-                                  "was downloaded without sign-in. Age-restricted videos need the "
+                                  "was downloaded without sign-in. Restricted videos need the "
                                   "Sign in page or a cookies.txt file."])
             with yt_dlp.YoutubeDL(ydl_options(fmt, out_dir, playlist, hook, check_cancel, **auth)) as ydl:
                 ydl.download(target_urls)
@@ -251,12 +386,12 @@ def run_job(job_id: str, urls: list[str], fmt: str, playlist_mode: bool) -> None
             raise RuntimeError("Nothing was downloaded. Check the link.")
         check_cancel()
         update(job_id, status="done", files=files, phase="done", percent=100)
-    except Exception as e:  # report any failure to the UI
+    except Exception as e:
         if cancel.is_set():
             update(job_id, status="cancelled")
         else:
             msg = re.sub(r"\x1b\[[0-9;]*m", "", str(e)).replace("ERROR: ", "")
-            update(job_id, status="error", error=friendly_error(msg, settings, browser_unreadable))
+            update(job_id, status="error", error=friendly_error(msg, settings, browser_unreadable, platforms))
     finally:
         if cookie_copy:
             cookie_copy.unlink(missing_ok=True)
@@ -278,11 +413,72 @@ def cleanup_old_jobs() -> None:
 
 @app.get("/")
 def index():
-    return render_template("index.html", version=APP_VERSION, cookie_path=str(APP_COOKIE_FILE))
+    return render_template(
+        "index.html",
+        app_name=APP_NAME,
+        version=APP_VERSION,
+        cookie_path=str(APP_COOKIE_FILE),
+    )
+
+
+@app.get("/manifest.webmanifest")
+def manifest():
+    return send_from_directory(
+        app.static_folder,
+        "manifest.webmanifest",
+        mimetype="application/manifest+json",
+    )
+
+
+@app.get("/sw.js")
+def service_worker():
+    resp = make_response(
+        send_from_directory(app.static_folder, "sw.js", mimetype="application/javascript")
+    )
+    resp.headers["Service-Worker-Allowed"] = "/"
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+@app.get("/api/update")
+def api_update():
+    refresh = request.args.get("refresh", "").lower() in ("1", "true", "yes")
+    platform = request.args.get("platform", "windows").lower()
+    if platform not in ("windows", "android", "web"):
+        platform = "windows"
+    return jsonify(check_for_update(APP_VERSION, platform=platform, force_refresh=refresh))
+
+
+@app.get("/api/phone-info")
+def api_phone_info():
+    return jsonify(build_phone_info())
+
+
+@app.post("/api/phone-access")
+def api_phone_access():
+    if not is_local_request():
+        return jsonify(error="Phone server controls are only available on the host PC."), 403
+    if not request.is_json:
+        return jsonify(error="Expected JSON."), 415
+    data = request.get_json(silent=True) or {}
+    enabled = bool(data.get("enabled", False))
+    if enabled:
+        lan_controller.start()
+    else:
+        lan_controller.stop()
+    return jsonify(build_phone_info())
 
 
 @app.post("/api/start")
 def start():
+    update_info = check_for_update(APP_VERSION)
+    if update_info.get("force_update"):
+        return jsonify(
+            error="A required update is available. Please update Media Converter to continue.",
+            force_update=True,
+            download_url=update_info.get("download_url"),
+        ), 426
+
     data = request.get_json(silent=True) or {}
     fmt = data.get("format")
     mode = data.get("mode")
@@ -291,21 +487,29 @@ def start():
     if fmt not in ("mp3", "mp4") or mode not in ("link", "playlist"):
         return jsonify(error="Invalid request."), 400
     if not urls:
-        return jsonify(error="Please paste a YouTube link."), 400
-    bad = [u for u in urls if not YT_URL.match(u)]
+        return jsonify(error="Please paste a YouTube, Facebook, or TikTok link."), 400
+    bad = [u for u in urls if not is_supported_url(u)]
     if bad:
-        return jsonify(error=f"Not a YouTube link: {bad[0]}"), 400
+        return jsonify(error=f"Unsupported link (YouTube, Facebook, and TikTok only): {bad[0]}"), 400
     if mode == "link" and len(urls) > 1:
-        return jsonify(error="Link tab takes one video. Use the Playlist tab for many."), 400
+        return jsonify(error="Single Link tab takes one video. Use the Batch / Playlist tab for multiple links."), 400
     if mode == "playlist" and len(urls) == 1 and "list=" not in urls[0]:
         return jsonify(error="That is not a playlist link (it has no 'list='). "
-                             "Paste a playlist URL, or several video links, one per line."), 400
+                             "Paste a YouTube playlist URL, or several video links, one per line."), 400
 
     cleanup_old_jobs()
     job_id = uuid.uuid4().hex
     with jobs_lock:
-        jobs[job_id] = {"status": "running", "phase": "starting", "percent": 0,
-                        "index": 0, "total": 0, "title": "", "files": [], "format": fmt}
+        jobs[job_id] = {
+            "status": "running",
+            "phase": "starting",
+            "percent": 0,
+            "index": 0,
+            "total": 0,
+            "title": "",
+            "files": [],
+            "format": fmt,
+        }
     cancel_events[job_id] = threading.Event()
     threading.Thread(target=run_job, args=(job_id, urls, fmt, mode == "playlist"), daemon=True).start()
     return jsonify(job_id=job_id)
@@ -313,22 +517,28 @@ def start():
 
 @app.get("/api/settings")
 def get_settings():
-    return jsonify({**load_settings(), "app_signed_in": APP_COOKIE_FILE.is_file()})
+    if not is_local_request():
+        return jsonify(local_only=True, cookie_source="none", cookie_file="", app_signed_in=False)
+    return jsonify({**load_settings(), "app_signed_in": active_app_cookie_file().is_file()})
 
 
 @app.post("/api/signout")
 def sign_out():
+    if not is_local_request():
+        return jsonify(error="Sign-out is only available on the host PC."), 403
     if not request.is_json:
         return jsonify(error="Expected JSON."), 415
     APP_COOKIE_FILE.unlink(missing_ok=True)
-    settings = load_settings()  # falls back to "none" now that the file is gone
+    LEGACY_COOKIE_FILE.unlink(missing_ok=True)
+    settings = load_settings()
     save_settings({"cookie_source": settings["cookie_source"], "cookie_file": settings["cookie_file"]})
     return jsonify({**settings, "app_signed_in": False})
 
 
 @app.post("/api/settings")
 def set_settings():
-    # JSON only: a cross-site HTML form cannot send it without a CORS preflight.
+    if not is_local_request():
+        return jsonify(error="Sign-in settings can only be changed on the host PC."), 403
     if not request.is_json:
         return jsonify(error="Expected JSON."), 415
     data = request.get_json(silent=True) or {}
@@ -338,7 +548,7 @@ def set_settings():
         return jsonify(error="Unknown sign-in option."), 400
     if source == "file" and cookie_file and not Path(cookie_file).is_file():
         return jsonify(error="That cookies.txt file does not exist."), 400
-    if source == "app" and not APP_COOKIE_FILE.is_file():
+    if source == "app" and not active_app_cookie_file().is_file():
         return jsonify(error="Sign in to YouTube in this app first."), 400
     settings = {"cookie_source": source, "cookie_file": cookie_file}
     save_settings(settings)
@@ -348,7 +558,7 @@ def set_settings():
 @app.post("/api/cancel/<job_id>")
 def cancel(job_id):
     event = cancel_events.get(job_id)
-    if not event:  # unknown job, or it already finished
+    if not event:
         abort(404)
     event.set()
     update(job_id, phase="cancelling")
@@ -377,7 +587,7 @@ def get_zip(job_id):
     if not job or job["status"] != "done":
         abort(404)
     job_dir = DOWNLOAD_DIR / job_id
-    zip_path = job_dir / f"playlist-{job['format']}.zip"
+    zip_path = job_dir / f"media-{job['format']}.zip"
     if not zip_path.exists():
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_STORED) as z:
             for name in job["files"]:
@@ -386,4 +596,7 @@ def get_zip(job_id):
 
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=int(os.environ.get("PORT", 5000)), threaded=True)
+    lan_flag = "--lan" in sys.argv[1:]
+    host = os.environ.get("HOST", "0.0.0.0" if lan_flag else "127.0.0.1")
+    port = int(os.environ.get("PORT", DEFAULT_LAN_PORT if lan_flag else 5000))
+    app.run(host=host, port=port, threaded=True)

@@ -1,10 +1,13 @@
 # Built app (published as a GitHub Release instead)
 *.exe
+*.apk
+*.aab
 
 # Python
 .venv/
 __pycache__/
 *.pyc
+.pytest_cache/
 
 # PyInstaller work files
 source/build/
@@ -15,7 +18,14 @@ source/downloads/
 
 # Local sign-in settings and exported cookies (never commit these)
 source/settings.json
+source/cookies-app.txt
 *cookies*.txt
+
+# Android / Gradle build outputs
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
 
 # Local tool settings
 .claude/

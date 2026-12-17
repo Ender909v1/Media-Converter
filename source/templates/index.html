@@ -2,31 +2,39 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>YouTube Downloader</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#7C3AED">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Media Converter">
+<title>{{ app_name }}</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="/static/icons/icon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png">
 <style>
   :root {
     --bg: #f4f5f7; --card: #fff; --text: #1b1d22; --muted: #6b7180; --border: #e2e4ea;
-    --accent: #e5322d; --accent-text: #fff; --soft: #f0f1f4; --ok: #1f8a4c; --err: #c62828;
-    --side: #fff; --side-w: 220px; --side-w-collapsed: 64px;
+    --accent: #7c3aed; --accent-hover: #6d28d9; --accent-soft: rgba(124, 58, 237, .12);
+    --accent-text: #fff; --soft: #f0f1f4; --ok: #1f8a4c; --err: #c62828;
+    --side: #fff; --side-w: 230px; --side-w-collapsed: 64px;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #121317; --card: #1c1e24; --text: #eceef3; --muted: #9aa0ad; --border: #2c2f38;
-      --accent: #ff4d47; --accent-text: #fff; --soft: #252831; --ok: #4cc27f; --err: #ff6b6b;
+      --accent: #8b5cf6; --accent-hover: #7c3aed; --accent-soft: rgba(139, 92, 246, .18);
+      --accent-text: #fff; --soft: #252831; --ok: #4cc27f; --err: #ff6b6b;
       --side: #17181d;
     }
   }
   * { box-sizing: border-box; }
-  [hidden] { display: none !important; }  /* class display rules must not un-hide elements */
+  [hidden] { display: none !important; }
   body { margin: 0; background: var(--bg); color: var(--text);
          font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   a { color: var(--accent); }
   svg.icon { width: 20px; height: 20px; flex: 0 0 20px; fill: none; stroke: currentColor;
              stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .logo { width: 30px; height: 21px; flex: 0 0 30px; background: var(--accent); border-radius: 6px; position: relative; }
-  .logo::after { content: ""; position: absolute; left: 12px; top: 6px;
-                 border-left: 8px solid #fff; border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
+  .logo-img { width: 28px; height: 28px; flex: 0 0 28px; border-radius: 7px; display: block; }
   .version { font-size: 12px; font-weight: 600; color: var(--muted); background: var(--soft);
              padding: 1px 8px; border-radius: 99px; }
 
@@ -39,7 +47,7 @@
   .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px;
               flex: 0 0 40px; border: 0; border-radius: 8px; background: transparent; color: var(--text); cursor: pointer; }
   .icon-btn:hover { background: var(--soft); }
-  .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; white-space: nowrap; min-width: 0; }
+  .brand { display: flex; align-items: center; gap: 9px; font-weight: 700; white-space: nowrap; min-width: 0; }
   .nav { display: flex; flex-direction: column; gap: 2px; padding: 4px 12px; }
   .nav-sep { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
              padding: 14px 10px 4px; white-space: nowrap; }
@@ -47,54 +55,81 @@
                 background: transparent; color: var(--muted); font: inherit; font-weight: 600; text-align: left;
                 cursor: pointer; white-space: nowrap; }
   .nav button:hover { background: var(--soft); color: var(--text); }
-  .nav button.active { background: var(--soft); color: var(--text); }
+  .nav button.active { background: var(--accent-soft); color: var(--text); }
   .nav button.active svg { color: var(--accent); }
-  .side-foot { margin-top: auto; padding: 12px; }
-  .auth-chip { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px; border: 1px solid var(--border);
-               border-radius: 10px; background: transparent; color: var(--muted); font: inherit; font-size: 13px;
-               cursor: pointer; text-align: left; white-space: nowrap; overflow: hidden; }
+  .side-foot { margin-top: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .auth-chip, .update-chip { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px;
+               border: 1px solid var(--border); border-radius: 10px; background: transparent; color: var(--muted);
+               font: inherit; font-size: 13px; cursor: pointer; text-align: left; white-space: nowrap; overflow: hidden; }
+  .auth-chip:hover, .update-chip:hover { background: var(--soft); color: var(--text); }
   .auth-chip .dot { width: 10px; height: 10px; flex: 0 0 10px; border-radius: 50%; background: var(--muted); margin: 0 5px; }
   .auth-chip.on { color: var(--text); }
   .auth-chip.on .dot { background: var(--ok); }
-  .auth-chip .text { overflow: hidden; text-overflow: ellipsis; }
-  .side-version { font-size: 12px; color: var(--muted); padding: 8px 10px 0; white-space: nowrap; }
+  .auth-chip .text, .update-chip .text { overflow: hidden; text-overflow: ellipsis; }
+  .side-version { font-size: 12px; color: var(--muted); padding: 2px 10px 0; white-space: nowrap; }
 
   /* Collapsed: icons only */
   .app.collapsed .sidebar { width: var(--side-w-collapsed); flex-basis: var(--side-w-collapsed); }
-  .app.collapsed .label, .app.collapsed .brand, .app.collapsed .nav-sep, .app.collapsed .auth-chip .text { display: none; }
+  .app.collapsed .label, .app.collapsed .brand, .app.collapsed .nav-sep,
+  .app.collapsed .auth-chip .text, .app.collapsed .update-chip .text { display: none; }
   .app.collapsed .nav-sep { display: block; height: 14px; padding: 0; font-size: 0; }
-  .app.collapsed .nav button { justify-content: center; padding: 10px 0; }
-  .app.collapsed .auth-chip { justify-content: center; padding: 10px 0; }
+  .app.collapsed .nav button, .app.collapsed .auth-chip, .app.collapsed .update-chip { justify-content: center; padding: 10px 0; }
 
   .content { flex: 1; min-width: 0; }
   .topbar { display: none; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--border);
             background: var(--side); position: sticky; top: 0; z-index: 10; }
-  .page-wrap { max-width: 720px; margin: 0 auto; padding: 28px 24px 64px; }
+  .page-wrap { max-width: 740px; margin: 0 auto; padding: 28px 24px 64px; }
   .scrim { display: none; }
+  .bottom-nav { display: none; }
 
-  /* Phones / narrow windows: the menu slides over the page */
+  /* Optional Update Banner */
+  .update-banner { display: flex; align-items: center; gap: 12px; padding: 12px 18px;
+                   background: var(--accent-soft); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .update-banner .u-text { flex: 1; min-width: 200px; font-size: 14px; }
+  .update-banner .u-close { border: 0; background: transparent; color: var(--muted); font-size: 18px;
+                            cursor: pointer; padding: 4px 8px; border-radius: 6px; }
+  .update-banner .u-close:hover { background: var(--soft); color: var(--text); }
+
+  /* Phones / narrow windows: slide-over drawer + bottom bar */
   @media (max-width: 720px) {
     .topbar { display: flex; }
     .sidebar { position: fixed; left: 0; top: 0; bottom: 0; width: 260px; flex-basis: 260px;
                transform: translateX(-100%); transition: transform .2s ease; box-shadow: 0 0 24px rgba(0,0,0,.25); }
     .app.collapsed .sidebar { width: 260px; flex-basis: 260px; }
-    .app.collapsed .label, .app.collapsed .brand, .app.collapsed .auth-chip .text { display: revert; }
+    .app.collapsed .label, .app.collapsed .brand, .app.collapsed .auth-chip .text,
+    .app.collapsed .update-chip .text { display: revert; }
     .app.collapsed .nav-sep { display: block; height: auto; padding: 14px 10px 4px; font-size: 11px; }
-    .app.collapsed .nav button, .app.collapsed .auth-chip { justify-content: flex-start; padding: 10px; }
+    .app.collapsed .nav button, .app.collapsed .auth-chip, .app.collapsed .update-chip { justify-content: flex-start; padding: 10px; }
     .app.menu-open .sidebar { transform: none; }
     .app.menu-open .scrim { display: block; position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 15; }
     .side-head .icon-btn.collapse { display: none; }
-    .page-wrap { padding: 20px 16px 48px; }
+    .page-wrap { padding: 18px 16px calc(88px + env(safe-area-inset-bottom, 0px)); }
+    .bottom-nav { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 12;
+                  background: var(--side); border-top: 1px solid var(--border);
+                  padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px)); }
+    .bottom-nav button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px;
+                         border: 0; background: transparent; color: var(--muted); font: inherit;
+                         font-size: 11px; font-weight: 600; padding: 6px 4px; border-radius: 8px; cursor: pointer; }
+    .bottom-nav button.active { color: var(--accent); background: var(--accent-soft); }
   }
 
   /* ---------- Pages ---------- */
   .page { display: none; }
   .page.active { display: block; }
   .page-title { font-size: 22px; margin: 0 0 4px; }
-  .page-sub { color: var(--muted); margin: 0 0 18px; font-size: 14px; }
+  .page-sub { color: var(--muted); margin: 0 0 14px; font-size: 14px; }
+  .platforms { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 18px; align-items: center; }
+  .platforms-label { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em;
+                     color: var(--muted); margin-right: 2px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600;
+          padding: 5px 11px 5px 7px; border-radius: 99px;
+          background: var(--soft); color: var(--muted); border: 1px solid var(--border); }
+  svg.brand-icon { width: 18px; height: 18px; flex: 0 0 18px; display: block; border-radius: 4px; }
+  .pill.detected { background: var(--accent-soft); color: var(--text); border-color: var(--accent);
+                   box-shadow: 0 0 0 1px var(--accent); }
   .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 16px; }
   .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 12px;
-             display: flex; align-items: center; gap: 8px; }
+             display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .card h3 { font-size: 16px; margin: 0 0 4px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .hint { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
   .hint:empty { display: none; }
@@ -106,6 +141,7 @@
   ol.steps { margin: 8px 0 0; padding-left: 20px; font-size: 14px; }
   ol.steps li { margin: 4px 0; }
 
+  .input-row { display: flex; gap: 8px; align-items: stretch; }
   input, textarea { width: 100%; font: inherit; color: var(--text); background: var(--bg);
                     border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
   textarea { min-height: 96px; resize: vertical; }
@@ -119,19 +155,30 @@
   .formats input:checked + span { background: var(--card); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
   .go { flex: 1; min-width: 140px; border: 0; background: var(--accent); color: var(--accent-text);
         font: inherit; font-weight: 700; border-radius: 8px; padding: 10px 16px; cursor: pointer; }
+  .go:hover:not(:disabled) { background: var(--accent-hover); }
   .go.fit { flex: 0 0 auto; }
   .go:disabled { opacity: .55; cursor: wait; }
 
-  .btn { display: inline-block; text-decoration: none; font: inherit; font-weight: 600; font-size: 14px; white-space: nowrap;
-         padding: 7px 14px; border-radius: 8px; border: 1px solid var(--border); color: var(--text); background: var(--soft);
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none;
+         font: inherit; font-weight: 600; font-size: 14px; white-space: nowrap;
+         padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border); color: var(--text); background: var(--soft);
          cursor: pointer; }
   .btn:disabled { opacity: .6; cursor: default; }
   .btn.primary { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .btn.accent { background: var(--accent); border-color: var(--accent); color: #fff; }
   .btn.danger:hover:not(:disabled) { border-color: var(--err); color: var(--err); }
   .btn.selected { border-color: var(--ok); box-shadow: inset 0 0 0 1px var(--ok); }
 
   .browsers { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin-top: 12px; }
   .browsers .btn { text-align: center; padding: 10px; }
+
+  .qr-box { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px;
+            border-radius: 12px; background: var(--soft); margin-top: 14px; text-align: center; }
+  .qr-wrap { background: #fff; padding: 10px; border-radius: 10px; display: inline-flex; }
+  .qr-wrap svg { display: block; max-width: 210px; height: auto; }
+  .lan-url { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 14px;
+             background: var(--card); padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border);
+             word-break: break-all; }
 
   .empty { color: var(--muted); }
   .bar { height: 8px; background: var(--soft); border-radius: 99px; overflow: hidden; margin: 10px 0 6px; }
@@ -146,24 +193,41 @@
   .files .name { flex: 1; overflow-wrap: anywhere; }
   .warn { font-size: 13px; color: var(--muted); margin-top: 10px; }
 
-  dialog#consent { max-width: 520px; width: calc(100% - 32px); border: 1px solid var(--border); border-radius: 12px;
-                   background: var(--card); color: var(--text); padding: 20px 24px; }
-  dialog#consent::backdrop { background: rgba(0,0,0,.55); }
-  dialog#consent h3 { margin: 0 0 8px; }
-  dialog#consent ul { padding-left: 20px; margin: 8px 0 4px; }
-  dialog#consent li { margin: 6px 0; font-size: 14px; }
-  dialog#consent code { font-size: 12px; overflow-wrap: anywhere; color: var(--muted); }
-  dialog#consent .row { justify-content: flex-end; }
+  dialog { max-width: 520px; width: calc(100% - 32px); border: 1px solid var(--border); border-radius: 14px;
+           background: var(--card); color: var(--text); padding: 22px 24px; }
+  dialog::backdrop { background: rgba(0,0,0,.62); backdrop-filter: blur(2px); }
+  dialog h3 { margin: 0 0 8px; display: flex; align-items: center; gap: 10px; }
+  dialog ul { padding-left: 20px; margin: 8px 0 4px; }
+  dialog li { margin: 6px 0; font-size: 14px; }
+  dialog code { font-size: 12px; overflow-wrap: anywhere; color: var(--muted); }
+  dialog .row { justify-content: flex-end; }
+  .release-notes { background: var(--soft); border-radius: 8px; padding: 10px 12px; font-size: 13px;
+                   white-space: pre-wrap; margin: 10px 0 0; max-height: 160px; overflow: auto; }
 </style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
-  <symbol id="i-collapse" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 10l-2 2 2 2"/></symbol>
   <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5"/></symbol>
   <symbol id="i-playlist" viewBox="0 0 24 24"><path d="M3 6h14M3 12h9M3 18h9"/><path d="M16 13v7l5-3.5z"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></symbol>
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></symbol>
   <symbol id="i-cookie" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 4 4 0 0 1-4-4 4 4 0 0 1-5-5z"/><path d="M8.5 11.5h.01M12 16h.01M15.5 13h.01M9 7.5h.01"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></symbol>
+  <symbol id="brand-youtube" viewBox="0 0 24 24" stroke="none">
+    <rect x="1" y="4" width="22" height="16" rx="5" fill="#FF0000"/>
+    <path d="M10 8.5L16.5 12L10 15.5Z" fill="#FFFFFF"/>
+  </symbol>
+  <symbol id="brand-facebook" viewBox="0 0 24 24" stroke="none">
+    <rect x="1" y="1" width="22" height="22" rx="11" fill="#1877F2"/>
+    <path d="M15.4 15.5L16 12H13V9.8C13 8.8 13.4 8 14.9 8H16.1V5.1C15.5 5 14.6 4.9 13.8 4.9C11.4 4.9 9.8 6.4 9.8 9.2V12H7.2V15.5H9.8V22.9C10.5 23 11.2 23 12 23C12.4 23 12.7 23 13 22.9V15.5H15.4Z" fill="#FFFFFF"/>
+  </symbol>
+  <symbol id="brand-tiktok" viewBox="0 0 24 24" stroke="none">
+    <rect x="1" y="1" width="22" height="22" rx="6" fill="#111111"/>
+    <path d="M14.2 5.5C14.7 6.8 15.8 7.7 17.2 7.9V10.1C16.1 10.1 15.1 9.7 14.2 9.1V13.8C14.2 16.3 12.2 18.2 9.7 18.2C7.2 18.2 5.3 16.2 5.3 13.7C5.3 11.3 7.3 9.3 9.8 9.3C10.1 9.3 10.4 9.3 10.7 9.4V11.7C10.4 11.6 10.1 11.5 9.8 11.5C8.5 11.5 7.5 12.5 7.5 13.8C7.5 15 8.5 16 9.8 16C11.1 16 12 15.1 12 13.8V5.5H14.2Z" transform="translate(-0.7 -0.5)" fill="#25F4EE"/>
+    <path d="M14.2 5.5C14.7 6.8 15.8 7.7 17.2 7.9V10.1C16.1 10.1 15.1 9.7 14.2 9.1V13.8C14.2 16.3 12.2 18.2 9.7 18.2C7.2 18.2 5.3 16.2 5.3 13.7C5.3 11.3 7.3 9.3 9.8 9.3C10.1 9.3 10.4 9.3 10.7 9.4V11.7C10.4 11.6 10.1 11.5 9.8 11.5C8.5 11.5 7.5 12.5 7.5 13.8C7.5 15 8.5 16 9.8 16C11.1 16 12 15.1 12 13.8V5.5H14.2Z" transform="translate(0.7 0.5)" fill="#FE2C55"/>
+    <path d="M14.2 5.5C14.7 6.8 15.8 7.7 17.2 7.9V10.1C16.1 10.1 15.1 9.7 14.2 9.1V13.8C14.2 16.3 12.2 18.2 9.7 18.2C7.2 18.2 5.3 16.2 5.3 13.7C5.3 11.3 7.3 9.3 9.8 9.3C10.1 9.3 10.4 9.3 10.7 9.4V11.7C10.4 11.6 10.1 11.5 9.8 11.5C8.5 11.5 7.5 12.5 7.5 13.8C7.5 15 8.5 16 9.8 16C11.1 16 12 15.1 12 13.8V5.5H14.2Z" fill="#FFFFFF"/>
+  </symbol>
 </svg>
 
 <div class="app" id="app">
@@ -171,37 +235,55 @@
     <div class="side-head">
       <button class="icon-btn collapse" id="collapse-btn" type="button" title="Collapse or expand the menu"
               aria-label="Collapse or expand the menu"><svg class="icon"><use href="#i-menu"/></svg></button>
-      <div class="brand"><span class="logo"></span><span>YT Downloader</span></div>
+      <div class="brand"><img class="logo-img" src="/static/icons/icon.svg" alt=""><span>{{ app_name }}</span></div>
     </div>
     <nav class="nav">
-      <button data-page="link" title="Link"><svg class="icon"><use href="#i-link"/></svg><span class="label">Link</span></button>
-      <button data-page="playlist" title="Playlist"><svg class="icon"><use href="#i-playlist"/></svg><span class="label">Playlist</span></button>
-      <div class="nav-sep">Account</div>
-      <button data-page="signin" title="Sign in"><svg class="icon"><use href="#i-user"/></svg><span class="label">Sign in</span></button>
-      <button data-page="cookies" title="Cookies"><svg class="icon"><use href="#i-cookie"/></svg><span class="label">Cookies</span></button>
+      <button data-page="link" title="Single Link"><svg class="icon"><use href="#i-link"/></svg><span class="label">Single Link</span></button>
+      <button data-page="playlist" title="Batch / Playlist"><svg class="icon"><use href="#i-playlist"/></svg><span class="label">Batch / Playlist</span></button>
+      <button data-page="phone" title="Phone App"><svg class="icon"><use href="#i-phone"/></svg><span class="label">Phone App</span></button>
+      <div class="nav-sep" id="nav-sep-account">Account</div>
+      <button data-page="signin" id="nav-signin" title="Sign in"><svg class="icon"><use href="#i-user"/></svg><span class="label">Sign in</span></button>
+      <button data-page="cookies" id="nav-cookies" title="Cookies"><svg class="icon"><use href="#i-cookie"/></svg><span class="label">Cookies</span></button>
     </nav>
     <div class="side-foot">
       <button class="auth-chip" id="auth-chip" type="button" data-goto="signin" title="Not signed in">
         <span class="dot"></span><span class="text">Not signed in</span></button>
+      <button class="update-chip" id="check-update-btn" type="button" title="Check for updates">
+        <svg class="icon"><use href="#i-refresh"/></svg><span class="text">Check for updates</span></button>
       <div class="side-version label">Version {{ version }}</div>
     </div>
   </aside>
   <div class="scrim" id="scrim"></div>
 
   <div class="content">
+    <div class="update-banner" id="update-banner" hidden>
+      <div class="u-text"><strong id="banner-title">Update available</strong> — <span id="banner-notes"></span></div>
+      <button class="btn accent" id="banner-download" type="button">Download Update</button>
+      <button class="u-close" id="banner-close" type="button" aria-label="Dismiss">&times;</button>
+    </div>
+
     <header class="topbar">
       <button class="icon-btn" id="menu-btn" type="button" aria-label="Open menu"><svg class="icon"><use href="#i-menu"/></svg></button>
-      <span class="logo"></span><b>YouTube Downloader</b><span class="version">v{{ version }}</span>
+      <img class="logo-img" src="/static/icons/icon.svg" alt=""><b>{{ app_name }}</b><span class="version">v{{ version }}</span>
     </header>
 
     <div class="page-wrap">
-      <!-- ===== Link ===== -->
+      <!-- ===== Single Link ===== -->
       <section class="page" id="page-link">
-        <h1 class="page-title">Download a video</h1>
-        <p class="page-sub">Paste one YouTube link and pick MP4 (video) or MP3 (audio).</p>
+        <h1 class="page-title">Download video or audio</h1>
+        <p class="page-sub">Paste a YouTube, Facebook, or TikTok link and choose MP4 (video) or MP3 (audio).</p>
+        <div class="platforms">
+          <span class="platforms-label">Supported apps:</span>
+          <span class="pill" data-platform-pill="youtube"><svg class="brand-icon" aria-hidden="true"><use href="#brand-youtube"/></svg><span>YouTube</span></span>
+          <span class="pill" data-platform-pill="facebook"><svg class="brand-icon" aria-hidden="true"><use href="#brand-facebook"/></svg><span>Facebook</span></span>
+          <span class="pill" data-platform-pill="tiktok"><svg class="brand-icon" aria-hidden="true"><use href="#brand-tiktok"/></svg><span>TikTok</span></span>
+        </div>
         <div class="card">
-          <h2>1 · Video link</h2>
-          <input class="url" type="url" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off">
+          <h2><span>1 · Video link</span><span class="pill detected" id="link-platform" hidden></span></h2>
+          <div class="input-row">
+            <input class="url" type="url" placeholder="https://www.youtube.com/watch?v=... or Facebook / TikTok link" autocomplete="off">
+            <button class="btn" id="paste-link-btn" type="button">Paste</button>
+          </div>
           <div class="row">
             <div class="formats">
               <label><input type="radio" name="fmt-link" value="mp4" checked><span>MP4</span></label>
@@ -213,13 +295,19 @@
         <div class="card"><h2>2 · Download</h2><div class="result"><p class="empty">Your file will appear here.</p></div></div>
       </section>
 
-      <!-- ===== Playlist ===== -->
+      <!-- ===== Batch / Playlist ===== -->
       <section class="page" id="page-playlist">
-        <h1 class="page-title">Download a playlist</h1>
-        <p class="page-sub">Paste a playlist / mix link, or several video links (one per line).</p>
+        <h1 class="page-title">Batch / Playlist download</h1>
+        <p class="page-sub">Paste a YouTube playlist link, or mix YouTube, Facebook, and TikTok links (one per line).</p>
+        <div class="platforms">
+          <span class="platforms-label">Supported apps:</span>
+          <span class="pill"><svg class="brand-icon" aria-hidden="true"><use href="#brand-youtube"/></svg><span>YouTube</span></span>
+          <span class="pill"><svg class="brand-icon" aria-hidden="true"><use href="#brand-facebook"/></svg><span>Facebook</span></span>
+          <span class="pill"><svg class="brand-icon" aria-hidden="true"><use href="#brand-tiktok"/></svg><span>TikTok</span></span>
+        </div>
         <div class="card">
-          <h2>1 · Playlist link</h2>
-          <textarea class="url" placeholder="https://www.youtube.com/playlist?list=...&#10;or several video links, one per line"></textarea>
+          <h2><span>1 · Links</span><button class="btn" id="paste-playlist-btn" type="button">Paste</button></h2>
+          <textarea class="url" placeholder="https://www.youtube.com/playlist?list=...&#10;or paste YouTube / Facebook / TikTok links, one per line"></textarea>
           <div class="row">
             <div class="formats">
               <label><input type="radio" name="fmt-playlist" value="mp4" checked><span>MP4</span></label>
@@ -231,11 +319,42 @@
         <div class="card"><h2>2 · Download</h2><div class="result"><p class="empty">Your files will appear here.</p></div></div>
       </section>
 
+      <!-- ===== Phone App ===== -->
+      <section class="page" id="page-phone">
+        <h1 class="page-title">Phone App</h1>
+        <p class="page-sub">Use Media Converter right on your iPhone or Android phone.</p>
+
+        <div class="card" id="phone-pc-card">
+          <h3>Wi-Fi Companion &amp; Installable Mobile Web App (iOS &amp; Android)</h3>
+          <p class="hint" style="margin-top:0">Turn on the Phone Server while your phone is on the same Wi-Fi, then scan the QR code or open the link on your phone and add it to your Home Screen.</p>
+          <div class="row">
+            <button class="go fit" id="lan-toggle-btn" type="button">Start Phone Server (Wi-Fi)</button>
+            <span class="hint" id="lan-status" style="margin:0"></span>
+          </div>
+          <div class="qr-box" id="qr-box" hidden>
+            <div class="qr-wrap" id="qr-wrap"></div>
+            <div class="lan-url" id="lan-url"></div>
+            <button class="btn" id="copy-lan-btn" type="button">Copy Phone URL</button>
+          </div>
+        </div>
+
+        <div class="card" id="phone-install-card">
+          <h3>Install on your phone</h3>
+          <div class="row" id="pwa-install-row" hidden>
+            <button class="go fit" id="pwa-install-btn" type="button">Install Media Converter App</button>
+          </div>
+          <ol class="steps">
+            <li><b>Android (Chrome):</b> Tap the menu (<b>&#8942;</b>) &rarr; <b>Add to Home screen</b> / <b>Install app</b>.</li>
+            <li><b>iPhone / iPad (Safari):</b> Tap <b>Share</b> &rarr; <b>Add to Home Screen</b>.</li>
+            <li><b>Standalone Android APK (no PC needed):</b> Built natively in the <code>android/</code> project (with <code>youtubedl-android</code> + FFmpeg) via GitHub Actions or Android Studio.</li>
+          </ol>
+        </div>
+      </section>
+
       <!-- ===== Sign in ===== -->
       <section class="page" id="page-signin">
         <h1 class="page-title">Sign in</h1>
-        <p class="page-sub">Needed only for age-restricted videos. Your YouTube account must be age-verified.
-          Your sign-in stays on this PC and is only sent to YouTube.</p>
+        <p class="page-sub">Needed only for age-restricted or login-gated videos. Your sign-in stays on this PC.</p>
 
         <div class="card">
           <h2>Downloads use</h2>
@@ -247,21 +366,21 @@
 
         <div class="card">
           <h3>Sign in in this app <span class="badge" id="badge-app" hidden>In use</span></h3>
-          <p class="hint" style="margin-top:0">Opens Google's sign-in page in a window. You only need to do this once.</p>
+          <p class="hint" style="margin-top:0">Opens Google's sign-in page in a window for age-restricted YouTube videos.</p>
           <div class="row" id="app-desktop-only">
             <button class="go fit" id="app-signin-btn" type="button">Sign in to YouTube</button>
-            <span id="app-signed-in" class="hint good" hidden style="margin:0;font-weight:600">Signed in ✓</span>
+            <span id="app-signed-in" class="hint good" hidden style="margin:0;font-weight:600">Signed in &#10003;</span>
             <button class="btn" id="app-use-btn" type="button" hidden>Use this sign-in</button>
             <button class="btn danger" id="app-signout-btn" type="button" hidden>Sign out</button>
           </div>
-          <p class="hint" id="app-browser-note" hidden>Available in the desktop app (YouTube Downloader.exe).</p>
+          <p class="hint" id="app-browser-note" hidden>Available in the desktop app (Media Converter.exe).</p>
           <p class="hint" id="app-status"></p>
         </div>
 
         <div class="card">
           <h3>Use your browser's sign-in <span class="badge" id="badge-browser" hidden>In use</span></h3>
-          <p class="hint" style="margin-top:0">Sign in to YouTube in one of these browsers, then pick it here.
-            Works best with Firefox. Chrome, Edge and Brave often lock their sign-in. If they fail,
+          <p class="hint" style="margin-top:0">Sign in to YouTube / Facebook / TikTok in one of these browsers, then pick it here.
+            Works best with Firefox. Chrome, Edge and Brave often lock their sign-in; if they fail,
             use the <a href="#cookies" data-goto="cookies">Cookies</a> page instead.</p>
           <div class="browsers">
             <button class="btn" data-browser="firefox" type="button">Firefox</button>
@@ -276,7 +395,7 @@
       <!-- ===== Cookies ===== -->
       <section class="page" id="page-cookies">
         <h1 class="page-title">Cookies</h1>
-        <p class="page-sub">Use a cookies.txt file exported from any browser where you are signed in to YouTube.</p>
+        <p class="page-sub">Use a cookies.txt file exported from any browser where you are signed in to YouTube, Facebook, or TikTok.</p>
 
         <div class="card">
           <h3>cookies.txt file <span class="badge" id="badge-file" hidden>In use</span></h3>
@@ -294,17 +413,25 @@
           <h2>How to get cookies.txt</h2>
           <ol class="steps">
             <li>In your browser, install the extension <b>"Get cookies.txt LOCALLY"</b>.</li>
-            <li>Open youtube.com and make sure you are signed in.</li>
+            <li>Open YouTube, Facebook, or TikTok and make sure you are signed in.</li>
             <li>Click the extension, then <b>Export</b>. It saves a .txt file.</li>
             <li>Choose that file above and click <b>Use this file</b>.</li>
           </ol>
-          <p class="hint">Keep this file private. Anyone who has it can use your YouTube account. Export a new one
+          <p class="hint">Keep this file private. Anyone who has it can use your signed-in session. Export a new one
             when downloads start asking for sign-in again.</p>
         </div>
       </section>
     </div>
   </div>
 </div>
+
+<!-- Mobile Bottom Nav -->
+<nav class="bottom-nav" id="bottom-nav" aria-label="Mobile navigation">
+  <button data-page="link"><svg class="icon"><use href="#i-link"/></svg><span>Link</span></button>
+  <button data-page="playlist"><svg class="icon"><use href="#i-playlist"/></svg><span>Batch</span></button>
+  <button data-page="phone"><svg class="icon"><use href="#i-phone"/></svg><span>Phone</span></button>
+  <button data-page="signin" id="bnav-account"><svg class="icon"><use href="#i-user"/></svg><span>Account</span></button>
+</nav>
 
 <dialog id="consent">
   <h3>Sign in to YouTube?</h3>
@@ -314,7 +441,7 @@
       <b>This app never sees your password.</b></li>
     <li>After you sign in, the app saves your YouTube sign-in cookies in a file on this PC only:
       <code>{{ cookie_path }}</code></li>
-    <li>The app uses them only to download videos from YouTube. They are never sent anywhere else.</li>
+    <li>The app uses them only to download videos. They are never sent anywhere else.</li>
     <li>Anyone who gets that file can use your YouTube account. Do not share it.</li>
     <li>You can click <b>Sign out</b> at any time to delete it.</li>
   </ul>
@@ -324,27 +451,43 @@
   </div>
 </dialog>
 
+<dialog id="force-update-dialog">
+  <h3><img class="logo-img" src="/static/icons/icon.svg" alt=""><span>Update Required</span></h3>
+  <p id="force-update-msg">A mandatory update to {{ app_name }} is required before you can continue downloading.</p>
+  <p class="hint" id="force-update-versions"></p>
+  <div class="release-notes" id="force-update-notes" hidden></div>
+  <div class="row" style="margin-top:16px">
+    <button class="btn" id="force-recheck-btn" type="button">Check Again</button>
+    <button class="go fit" id="force-download-btn" type="button">Download Update</button>
+  </div>
+</dialog>
+
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const store = {  // per-viewer UI memory; the page works without it
+const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
 };
 
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
+
 // ---------- Menu: pages, collapse, phone drawer ----------
 const app = $("app");
-const PAGES = ["link", "playlist", "signin", "cookies"];
+const PAGES = ["link", "playlist", "phone", "signin", "cookies"];
 
 function showPage(name) {
   if (!PAGES.includes(name)) name = "link";
   document.querySelectorAll(".page").forEach(p => p.classList.toggle("active", p.id === "page-" + name));
-  document.querySelectorAll(".nav button").forEach(b => b.classList.toggle("active", b.dataset.page === name));
+  document.querySelectorAll(".nav button, .bottom-nav button").forEach(b => b.classList.toggle("active", b.dataset.page === name));
   if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
   app.classList.remove("menu-open");
+  if (name === "phone") refreshPhoneInfo();
 }
 
-document.querySelectorAll(".nav button").forEach(b => b.addEventListener("click", () => showPage(b.dataset.page)));
+document.querySelectorAll(".nav button, .bottom-nav button").forEach(b => b.addEventListener("click", () => showPage(b.dataset.page)));
 document.addEventListener("click", e => {
   const go = e.target.closest("[data-goto]");
   if (go) { e.preventDefault(); showPage(go.dataset.goto); }
@@ -362,7 +505,43 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") app.classLis
 if (store.get("menuCollapsed") === "1") app.classList.add("collapsed");
 showPage(location.hash.slice(1));
 
-// ---------- Desktop window: Save dialog for download links ----------
+// ---------- Platform detection & Paste ----------
+function detectPlatform(url) {
+  const u = (url || "").trim();
+  if (/^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be)\//i.test(u)) return "YouTube";
+  if (/^https?:\/\/([a-z0-9-]+\.)*(facebook\.com|fb\.watch|fb\.com)\//i.test(u)) return "Facebook";
+  if (/^https?:\/\/([a-z0-9-]+\.)*tiktok\.com\//i.test(u)) return "TikTok";
+  return null;
+}
+
+const linkInput = $("page-link").querySelector(".url");
+const linkBadge = $("link-platform");
+function updatePlatformBadge() {
+  const p = detectPlatform(linkInput.value);
+  linkBadge.hidden = !p;
+  if (p) {
+    linkBadge.innerHTML = `<svg class="brand-icon" aria-hidden="true"><use href="#brand-${p.toLowerCase()}"/></svg><span>${p}</span>`;
+  } else {
+    linkBadge.textContent = "";
+  }
+  document.querySelectorAll("[data-platform-pill]").forEach(el => {
+    el.classList.toggle("detected", p && el.dataset.platformPill === p.toLowerCase());
+  });
+}
+linkInput.addEventListener("input", updatePlatformBadge);
+
+async function pasteInto(el, append = false) {
+  try {
+    const text = await navigator.clipboard.readText();
+    if (!text) return;
+    el.value = append && el.value.trim() ? el.value.trimEnd() + "\n" + text.trim() : text.trim();
+    el.dispatchEvent(new Event("input"));
+  } catch {}
+}
+$("paste-link-btn").addEventListener("click", () => pasteInto(linkInput, false));
+$("paste-playlist-btn").addEventListener("click", () => pasteInto($("page-playlist").querySelector(".url"), true));
+
+// ---------- Desktop window: Save dialog & open external URL ----------
 let isDesktop = false;
 function onDesktopReady() {
   if (isDesktop) return;
@@ -372,6 +551,14 @@ function onDesktopReady() {
 window.addEventListener("pywebviewready", onDesktopReady);
 if (window.pywebview && window.pywebview.api) onDesktopReady();
 
+function openExternal(url) {
+  if (window.pywebview && window.pywebview.api && window.pywebview.api.open_url) {
+    window.pywebview.api.open_url(url);
+  } else {
+    window.open(url, "_blank", "noopener");
+  }
+}
+
 document.addEventListener("click", async e => {
   const link = e.target.closest("a.btn");
   if (!link || !window.pywebview) return;
@@ -380,12 +567,133 @@ document.addEventListener("click", async e => {
   link.textContent = "Saving…";
   try {
     const saved = await window.pywebview.api.save(link.getAttribute("href"), link.dataset.name);
-    link.textContent = saved ? "Saved ✓" : label;
+    link.textContent = saved ? "Saved \u2713" : label;
   } catch (err) {
     link.textContent = label;
     alert("Could not save: " + err);
   }
 });
+
+// ---------- Force Update & Optional Update ----------
+const forceDialog = $("force-update-dialog");
+forceDialog.addEventListener("cancel", e => e.preventDefault());
+let latestDownloadUrl = "https://github.com/Ender909v1/Media-Converter/releases/latest";
+
+async function checkForUpdates(refresh = false, manual = false) {
+  const btn = $("check-update-btn");
+  if (manual) btn.querySelector(".text").textContent = "Checking…";
+  try {
+    const res = await fetch("/api/update" + (refresh ? "?refresh=1" : ""));
+    const info = await res.json();
+    latestDownloadUrl = info.download_url || latestDownloadUrl;
+    if (info.force_update) {
+      $("force-update-versions").textContent =
+        `Installed: v${info.current_version} · New version: v${info.latest_version}`;
+      const notesEl = $("force-update-notes");
+      notesEl.textContent = info.release_notes || "";
+      notesEl.hidden = !info.release_notes;
+      $("update-banner").hidden = true;
+      if (!forceDialog.open) forceDialog.showModal();
+      return info;
+    }
+    if (forceDialog.open) forceDialog.close();
+    if (info.update_available) {
+      $("banner-title").textContent = `Media Converter v${info.latest_version} available`;
+      $("banner-notes").textContent = info.release_notes || `You are on v${info.current_version}.`;
+      $("update-banner").hidden = false;
+    } else {
+      $("update-banner").hidden = true;
+      if (manual) {
+        btn.querySelector(".text").textContent = info.error ? "Update check failed" : "Up to date (v" + info.current_version + ")";
+        setTimeout(() => { btn.querySelector(".text").textContent = "Check for updates"; }, 2500);
+        return info;
+      }
+    }
+    if (manual) btn.querySelector(".text").textContent = "Check for updates";
+    return info;
+  } catch {
+    if (manual) {
+      btn.querySelector(".text").textContent = "Check for updates";
+    }
+    return null;
+  }
+}
+
+$("check-update-btn").addEventListener("click", () => checkForUpdates(true, true));
+$("banner-download").addEventListener("click", () => openExternal(latestDownloadUrl));
+$("banner-close").addEventListener("click", () => { $("update-banner").hidden = true; });
+$("force-download-btn").addEventListener("click", () => openExternal(latestDownloadUrl));
+$("force-recheck-btn").addEventListener("click", () => checkForUpdates(true, false));
+
+checkForUpdates(false, false);
+
+// ---------- Phone App / LAN Companion & PWA Install ----------
+let deferredPrompt = null;
+window.addEventListener("beforeinstallprompt", e => {
+  e.preventDefault();
+  deferredPrompt = e;
+  $("pwa-install-row").hidden = false;
+});
+$("pwa-install-btn").addEventListener("click", async () => {
+  if (!deferredPrompt) return;
+  deferredPrompt.prompt();
+  await deferredPrompt.userChoice;
+  deferredPrompt = null;
+  $("pwa-install-row").hidden = true;
+});
+
+let lanEnabled = false;
+let currentPhoneUrl = "";
+async function refreshPhoneInfo() {
+  try {
+    const res = await fetch("/api/phone-info");
+    const info = await res.json();
+    lanEnabled = !!info.lan_enabled;
+    currentPhoneUrl = info.url || "";
+    $("phone-pc-card").hidden = !info.is_local;
+    const isRemote = !info.is_local;
+    $("nav-sep-account").hidden = isRemote;
+    $("nav-signin").hidden = isRemote;
+    $("nav-cookies").hidden = isRemote;
+    $("auth-chip").hidden = isRemote;
+    $("bnav-account").hidden = isRemote;
+
+    $("lan-toggle-btn").textContent = lanEnabled ? "Stop Phone Server" : "Start Phone Server (Wi-Fi)";
+    $("lan-status").textContent = lanEnabled ? `Listening on port ${info.port}` : "Off";
+    $("lan-status").className = "hint" + (lanEnabled ? " good" : "");
+    $("qr-box").hidden = !lanEnabled;
+    if (lanEnabled) {
+      $("qr-wrap").innerHTML = info.qr_svg;
+      $("lan-url").textContent = info.url;
+    }
+  } catch {}
+}
+
+$("lan-toggle-btn").addEventListener("click", async () => {
+  const btn = $("lan-toggle-btn");
+  btn.disabled = true;
+  try {
+    const res = await fetch("/api/phone-access", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({enabled: !lanEnabled}),
+    });
+    if (res.ok) await refreshPhoneInfo();
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("copy-lan-btn").addEventListener("click", async () => {
+  if (!currentPhoneUrl) return;
+  try {
+    await navigator.clipboard.writeText(currentPhoneUrl);
+    $("copy-lan-btn").textContent = "Copied!";
+    setTimeout(() => { $("copy-lan-btn").textContent = "Copy Phone URL"; }, 1500);
+  } catch {}
+});
+
+refreshPhoneInfo();
 
 // ---------- Sign-in state (one active source, saved on the server) ----------
 const BROWSERS = {firefox: "Firefox", chrome: "Chrome", edge: "Edge", brave: "Brave"};
@@ -401,12 +709,11 @@ function sourceLabel(a) {
 function renderAuth() {
   const src = auth.cookie_source;
   const on = src !== "none";
-  // Menu chip
   const chip = $("auth-chip");
   chip.classList.toggle("on", on);
   chip.querySelector(".text").textContent = on ? "Using: " + sourceLabel(auth) : "Not signed in";
   chip.title = chip.querySelector(".text").textContent;
-  // Sign in page
+
   $("active-source").textContent = sourceLabel(auth);
   $("turn-off").disabled = !on;
   $("badge-app").hidden = src !== "app";
@@ -419,8 +726,7 @@ function renderAuth() {
   $("app-signout-btn").hidden = !auth.app_signed_in;
   $("app-use-btn").hidden = !auth.app_signed_in || src === "app";
   document.querySelectorAll("[data-browser]").forEach(b => b.classList.toggle("selected", b.dataset.browser === src));
-  // Cookies page
-  if (document.activeElement !== $("cookie-file")) $("cookie-file").value = auth.cookie_file;
+  if (document.activeElement !== $("cookie-file")) $("cookie-file").value = auth.cookie_file || "";
   $("cookie-browse").hidden = !isDesktop;
 }
 
@@ -450,16 +756,13 @@ $("turn-off").addEventListener("click", async () => {
   catch (e) { setStatus("browser-status", e.message, "err"); }
 });
 
-// Browser sign-in
 document.querySelectorAll("[data-browser]").forEach(b => b.addEventListener("click", async () => {
   try {
     await saveSource(b.dataset.browser);
-    setStatus("browser-status", `Downloads now use your ${BROWSERS[b.dataset.browser]} sign-in. ` +
-      "Make sure you are signed in to YouTube there.", "good");
+    setStatus("browser-status", `Downloads now use your ${BROWSERS[b.dataset.browser]} sign-in.`, "good");
   } catch (e) { setStatus("browser-status", e.message, "err"); }
 }));
 
-// In-app sign-in: consent first, then Google's page in its own window
 const consent = $("consent");
 $("app-signin-btn").addEventListener("click", () => consent.showModal());
 $("consent-decline").addEventListener("click", () => {
@@ -475,25 +778,24 @@ $("consent-accept").addEventListener("click", async () => {
     const r = await window.pywebview.api.sign_in();
     if (!r.ok) throw new Error(r.error);
     await reloadAuth();
-    setStatus("app-status", "Signed in. Age-restricted videos will now download as you.", "good");
+    setStatus("app-status", "Signed in. Downloads now use this sign-in.", "good");
   } catch (e) {
-    setStatus("app-status", String(e.message || e), "err");
+    setStatus("app-status", e.message, "err");
   } finally {
     btn.disabled = false;
   }
 });
 $("app-use-btn").addEventListener("click", async () => {
-  try { await saveSource("app"); setStatus("app-status", "Downloads now use your sign-in from this app.", "good"); }
+  try { await saveSource("app"); setStatus("app-status", "Downloads now use this sign-in.", "good"); }
   catch (e) { setStatus("app-status", e.message, "err"); }
 });
 $("app-signout-btn").addEventListener("click", async () => {
   const res = await fetch("/api/signout", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
   auth = await res.json();
   renderAuth();
-  setStatus("app-status", "Signed out. Your saved sign-in was deleted from this PC.");
+  setStatus("app-status", "Signed out. The saved sign-in file was deleted from this PC.");
 });
 
-// cookies.txt
 $("cookie-browse").addEventListener("click", async () => {
   const path = await window.pywebview.api.pick_cookie_file();
   if (path) $("cookie-file").value = path;
@@ -532,6 +834,10 @@ for (const mode of ["link", "playlist"]) {
         body: JSON.stringify({url: urlField.value, format, mode}),
       });
       const data = await res.json();
+      if (res.status === 426 || data.force_update) {
+        await checkForUpdates(true, false);
+        throw new Error(data.error || "Update required.");
+      }
       if (!res.ok) throw new Error(data.error || "Request failed");
       await poll(data.job_id, result, mode);
     } catch (e) {
@@ -582,7 +888,7 @@ function renderFiles(jobId, job, result, mode) {
     `<li><span class="name">${esc(f)}</span>
      <a class="btn" href="/api/file/${jobId}/${encodeURIComponent(f)}" data-name="${esc(f)}">Download</a></li>`).join("");
   const zip = mode === "playlist"
-    ? `<a class="btn primary" href="/api/zip/${jobId}" data-name="playlist-${job.format}.zip">Download all (.zip, ${job.files.length} file${job.files.length === 1 ? "" : "s"})</a>` : "";
+    ? `<a class="btn primary" href="/api/zip/${jobId}" data-name="media-${job.format}.zip">Download all (.zip, ${job.files.length} file${job.files.length === 1 ? "" : "s"})</a>` : "";
   const single = mode === "link"
     ? `<a class="btn primary" href="/api/file/${jobId}/${encodeURIComponent(job.files[0])}" data-name="${esc(job.files[0])}">Download ${job.format.toUpperCase()}</a>` : "";
   const warn = job.warnings && job.warnings.length ? `<p class="warn">${job.warnings.length} link(s) failed and were skipped.</p>` : "";

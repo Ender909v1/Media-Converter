@@ -8,12 +8,13 @@ import socket
 import threading
 import time
 import urllib.request
+import webbrowser
 from email.utils import parsedate_to_datetime
 from urllib.parse import unquote
 
 import webview
 
-from app import APP_COOKIE_FILE, APP_VERSION, app, load_settings, save_settings
+from app import APP_COOKIE_FILE, APP_NAME, APP_VERSION, app, load_settings, save_settings
 
 window = None
 
@@ -26,7 +27,7 @@ SIGN_IN_TIMEOUT = 15 * 60  # seconds
 
 def write_netscape_cookies(cookies, path) -> int:
     """Save pywebview cookies (a list of SimpleCookie) as a Netscape cookies.txt for yt-dlp."""
-    lines = ["# Netscape HTTP Cookie File", "# Saved by YouTube Downloader after you signed in."]
+    lines = ["# Netscape HTTP Cookie File", f"# Saved by {APP_NAME} after you signed in."]
     for jar in cookies:
         for name, m in jar.items():
             domain = m["domain"] or "www.youtube.com"
@@ -58,6 +59,13 @@ class Api:
     def __init__(self, base_url: str):
         self.base_url = base_url
         self._login_window = None
+
+    def open_url(self, url: str) -> bool:
+        """Open an external http/https URL in the system default browser."""
+        if isinstance(url, str) and url.startswith(("https://", "http://")):
+            webbrowser.open(url)
+            return True
+        return False
 
     def sign_in(self) -> dict:
         """Open Google's sign-in page in its own window (only after the user accepted in the page).
@@ -130,8 +138,8 @@ def main() -> None:
         except OSError:
             time.sleep(0.05)
     window = webview.create_window(
-        f"YouTube Downloader v{APP_VERSION}", base_url, js_api=Api(base_url),
-        width=820, height=780, min_size=(420, 560),
+        f"{APP_NAME} v{APP_VERSION}", base_url, js_api=Api(base_url),
+        width=880, height=800, min_size=(400, 560),
     )
     webview.start()
 
