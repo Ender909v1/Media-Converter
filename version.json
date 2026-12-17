@@ -1,8 +1,8 @@
 {
-  "latest_version": "3.2.0",
-  "min_version": "3.2.0",
+  "latest_version": "3.3.0",
+  "min_version": "3.3.0",
   "force_update": true,
-  "release_notes": "Media Converter v3.2.0: In-app update download & auto-installer on both Windows PC and Android, plus GitHub-only update URL verification.",
+  "release_notes": "Media Converter v3.3.0: Android APK is now signed with a permanent release key so all future updates install in-place without uninstalling. (Uninstall older v3.x debug builds once to switch.)",
   "download_urls": {
     "windows": "https://github.com/Ender909v1/Media-Converter/releases/latest/download/Media.Converter.exe",
     "android": "https://github.com/Ender909v1/Media-Converter/releases/latest/download/Media-Converter-Android.apk",

@@ -42,13 +42,29 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.10.2"
-      - name: Run unit tests & build Debug APK
+      - name: Run unit tests & build APK
         working-directory: android
-        run: gradle testDebugUnitTest assembleDebug
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          mkdir -p app/build/outputs/apk/dist
+          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
+            echo "$ANDROID_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+            export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
+            gradle testDebugUnitTest assembleRelease
+            rm -f "$RUNNER_TEMP/release.jks"
+            cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/dist/Media-Converter-Android.apk
+          else
+            gradle testDebugUnitTest assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/dist/Media-Converter-Android.apk
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: Media-Converter-Android-APK
-          path: android/app/build/outputs/apk/debug/*.apk
+          path: android/app/build/outputs/apk/dist/Media-Converter-Android.apk
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
