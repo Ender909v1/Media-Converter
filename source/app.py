@@ -17,11 +17,7 @@ import uuid
 import zipfile
 from pathlib import Path
 
-import imageio_ffmpeg
-import segno
-import yt_dlp
 from flask import Flask, abort, jsonify, make_response, render_template, request, send_from_directory
-from werkzeug.serving import make_server
 
 from updater import check_for_update
 
@@ -32,9 +28,43 @@ BASE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 # The .exe cannot write next to itself reliably, so it keeps work files in %TEMP%.
 DOWNLOAD_DIR = Path(tempfile.gettempdir()) / "media-converter" if FROZEN else BASE_DIR / "downloads"
 DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
-FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 JOB_TTL_SECONDS = 60 * 60  # delete finished jobs after 1 hour
 DEFAULT_LAN_PORT = 5874
+
+_engine_lock = threading.Lock()
+_yt_dlp_mod = None
+_ffmpeg_exe: str | None = None
+
+
+def get_yt_dlp():
+    """Lazily import and cache yt_dlp so startup is fast."""
+    global _yt_dlp_mod
+    if _yt_dlp_mod is None:
+        with _engine_lock:
+            if _yt_dlp_mod is None:
+                import yt_dlp as mod
+                _yt_dlp_mod = mod
+    return _yt_dlp_mod
+
+
+def get_ffmpeg() -> str:
+    """Lazily resolve and cache the bundled FFmpeg executable path."""
+    global _ffmpeg_exe
+    if _ffmpeg_exe is None:
+        with _engine_lock:
+            if _ffmpeg_exe is None:
+                import imageio_ffmpeg
+                _ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    return _ffmpeg_exe
+
+
+def warmup_engine() -> None:
+    """Preload yt_dlp and FFmpeg path in a background thread after the UI is shown."""
+    try:
+        get_ffmpeg()
+        get_yt_dlp()
+    except Exception:
+        pass
 
 YOUTUBE_URL = re.compile(r"^https?://([a-z0-9-]+\.)*(youtube\.com|youtu\.be)/", re.I)
 FACEBOOK_URL = re.compile(r"^https?://([a-z0-9-]+\.)*(facebook\.com|fb\.watch|fb\.com)/", re.I)
@@ -127,6 +157,7 @@ class LanServerController:
             return self._port
 
     def start(self, preferred_port: int = DEFAULT_LAN_PORT) -> int:
+        from werkzeug.serving import make_server
         with self._lock:
             if self._server is not None:
                 return self._port
@@ -174,6 +205,7 @@ def build_phone_info() -> dict:
     url = f"http://{lan_ip}:{port}"
     qr_svg = ""
     if running:
+        import segno
         qr = segno.make(url)
         qr_svg = qr.svg_inline(scale=5, border=2, dark="#1b1d22", light="#ffffff")
     return {
@@ -261,7 +293,7 @@ def ydl_options(fmt: str, out_dir: Path, playlist: bool, hook, pp_hook=None,
     name = "%(playlist_index)03d - %(title)s.%(ext)s" if playlist else "%(title)s.%(ext)s"
     opts = {
         "outtmpl": str(out_dir / name),
-        "ffmpeg_location": FFMPEG,
+        "ffmpeg_location": get_ffmpeg(),
         "noplaylist": not playlist,
         "ignoreerrors": playlist,
         "windowsfilenames": True,
@@ -295,6 +327,7 @@ def ydl_options(fmt: str, out_dir: Path, playlist: bool, hook, pp_hook=None,
 
 
 def run_job(job_id: str, urls: list[str], fmt: str, playlist_mode: bool) -> None:
+    yt_dlp = get_yt_dlp()
     out_dir = DOWNLOAD_DIR / job_id
     out_dir.mkdir(parents=True, exist_ok=True)
     use_playlist = playlist_mode and len(urls) == 1

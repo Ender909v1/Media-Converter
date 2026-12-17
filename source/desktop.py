@@ -14,9 +14,19 @@ from urllib.parse import unquote
 
 import webview
 
-from app import APP_COOKIE_FILE, APP_NAME, APP_VERSION, app, load_settings, save_settings
+from app import APP_COOKIE_FILE, APP_NAME, APP_VERSION, app, load_settings, save_settings, warmup_engine
 
 window = None
+
+
+def _close_splash() -> None:
+    """Close PyInstaller's native splash screen if running from a bundled .exe."""
+    try:
+        import pyi_splash
+        if pyi_splash.is_alive():
+            pyi_splash.close()
+    except Exception:
+        pass
 
 # Google's own sign-in page; after sign-in it returns to YouTube, which sets the YouTube cookies.
 LOGIN_URL = ("https://accounts.google.com/ServiceLogin?service=youtube&passive=true&hl=en"
@@ -139,8 +149,15 @@ def main() -> None:
             time.sleep(0.05)
     window = webview.create_window(
         f"{APP_NAME} v{APP_VERSION}", base_url, js_api=Api(base_url),
-        width=880, height=800, min_size=(400, 560),
+        width=880, height=800, min_size=(400, 560), background_color="#121317",
     )
+
+    def on_loaded() -> None:
+        _close_splash()
+        threading.Thread(target=warmup_engine, daemon=True).start()
+
+    window.events.loaded += on_loaded
+    threading.Timer(4.0, _close_splash).start()
     webview.start()
 
 

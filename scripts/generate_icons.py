@@ -6,7 +6,7 @@ with a clean, centered white (#FFFFFF) download icon (downward arrow + bottom tr
 from __future__ import annotations
 
 from pathlib import Path
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB_ICONS_DIR = ROOT / "source" / "static" / "icons"
@@ -119,6 +119,41 @@ def render_icon(size: int, shape: str = "rounded", glyph_scale: float = 1.0) -> 
     return img.resize((size, size), Image.Resampling.LANCZOS)
 
 
+def render_splash(width: int = 420, height: int = 260) -> Image.Image:
+    """Render a solid-background 420x260 splash PNG for PyInstaller's native splash screen."""
+    img = Image.new("RGB", (width, height), (23, 24, 29))  # #17181D
+    draw = ImageDraw.Draw(img)
+
+    # Subtle purple outer border and 4px bottom accent bar
+    draw.rectangle([0, 0, width - 1, height - 1], outline=(124, 58, 237), width=2)
+    draw.rectangle([0, height - 4, width - 1, height - 1], fill=(124, 58, 237))
+
+    # Centered 88x88 purple rounded-square app icon
+    icon = render_icon(88, shape="rounded")
+    icon_x = (width - 88) // 2
+    icon_y = 42
+    img.paste(icon, (icon_x, icon_y), icon)
+
+    # Load Segoe UI fonts on Windows, falling back cleanly if unavailable
+    try:
+        title_font = ImageFont.truetype(r"C:\Windows\Fonts\segoeuib.ttf", 24)
+        sub_font = ImageFont.truetype(r"C:\Windows\Fonts\segoeui.ttf", 14)
+    except OSError:
+        title_font = ImageFont.load_default()
+        sub_font = ImageFont.load_default()
+
+    title = "Media Converter"
+    tb = draw.textbbox((0, 0), title, font=title_font)
+    tw = tb[2] - tb[0]
+    draw.text(((width - tw) / 2, 148), title, fill=(236, 238, 243), font=title_font)
+
+    subtitle = "Loading…"
+    sb = draw.textbbox((0, 0), subtitle, font=sub_font)
+    sw = sb[2] - sb[0]
+    draw.text(((width - sw) / 2, 186), subtitle, fill=(154, 160, 173), font=sub_font)
+    return img
+
+
 def main() -> None:
     WEB_ICONS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -145,6 +180,7 @@ def main() -> None:
     render_icon(180, shape="square", glyph_scale=0.92).save(
         WEB_ICONS_DIR / "apple-touch-icon.png", format="PNG"
     )
+    render_splash().save(WEB_ICONS_DIR / "splash.png", format="PNG")
 
     # Android legacy & round mipmaps
     android_densities = {

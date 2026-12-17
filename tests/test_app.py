@@ -185,10 +185,14 @@ class MediaConverterTests(unittest.TestCase):
             "icon-512.png",
             "icon-maskable-512.png",
             "apple-touch-icon.png",
+            "splash.png",
         ):
             r = self.client.get(f"/static/icons/{icon_name}")
             self.assertEqual(r.status_code, 200, f"Missing icon: {icon_name}")
             self.assertGreater(len(r.data), 100)
+
+        self.assertTrue(Path(mc_app.get_ffmpeg()).is_file())
+        self.assertTrue(hasattr(mc_app.get_yt_dlp(), "YoutubeDL"))
 
     def test_phone_companion_and_remote_security_guard(self):
         info_res = self.client.get("/api/phone-info", environ_base={"REMOTE_ADDR": "127.0.0.1"})
